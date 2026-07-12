@@ -1,0 +1,25 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+.DS_Store
+
+# Backend secrets / local
+backend/.env
+backend/vendor
+backend/node_modules
+backend/database/*.sqlite
+backend/database/*.sqlite-journal
+backend/storage/app/dxf
+backend/storage/logs/*
+backend/storage/framework/cache/data/*
+backend/storage/framework/sessions/*
+backend/storage/framework/views/*
+!backend/storage/**/.gitignore
+backend/public/storage

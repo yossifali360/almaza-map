@@ -1,0 +1,7 @@
+{
+  "scripts": {
+    "dev": "php artisan serve --host=127.0.0.1 --port=8000",
+    "seed": "php artisan map:seed-from-static",
+    "seed:fresh": "php artisan map:seed-from-static --fresh"
+  }
+}
