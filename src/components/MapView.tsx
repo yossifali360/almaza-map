@@ -6,12 +6,14 @@ import { amenityFileName } from "../lib/loadData";
 import { buildAlmazaStyle } from "../lib/almazaStyle";
 import {
   applyFloorLevel,
-  ensureRaster,
   setEndpoints,
   setHighlight,
   setRouteData,
 } from "../lib/style";
 import { getFeatureCenter } from "../lib/filterFeatures";
+import { syncVisitorStoreLogos } from "../lib/featureLogos";
+import { EMPTY_FEATURE_COLLECTION, mapShowFeatures } from "../lib/mapEnv";
+import { buildLevelChangerSteps } from "../lib/levelChangerMesh";
 
 type MapLibreNS = typeof import("maplibre-gl");
 
@@ -21,6 +23,20 @@ function getMapLibre(): MapLibreNS {
     throw new Error("maplibre-gl global not loaded");
   }
   return g.maplibregl;
+}
+
+function syncLevelChangerSteps(
+  map: Map,
+  features: GeoJSON.Feature[],
+  level: number
+) {
+  const src = map.getSource("level-changer-steps") as GeoJSONSource | undefined;
+  if (!src) return;
+  if (!mapShowFeatures()) {
+    src.setData(EMPTY_FEATURE_COLLECTION);
+    return;
+  }
+  src.setData(buildLevelChangerSteps(features, level));
 }
 
 type Props = {
@@ -128,11 +144,26 @@ export function MapView({
       try {
         const main = map.getSource("main") as GeoJSONSource | undefined;
         if (main) {
-          main.setData(data.features as GeoJSON.FeatureCollection);
+          main.setData(
+            mapShowFeatures()
+              ? (data.features as GeoJSON.FeatureCollection)
+              : EMPTY_FEATURE_COLLECTION
+          );
         }
+        syncLevelChangerSteps(
+          map,
+          data.features.features as GeoJSON.Feature[],
+          levelRef.current
+        );
 
         await loadAmenityImages(map, data.amenities);
-        ensureRaster(map, levelRef.current);
+        if (mapShowFeatures()) {
+          await syncVisitorStoreLogos(
+            map,
+            data.features.features as GeoJSON.Feature[],
+            levelRef.current
+          );
+        }
         applyFloorLevel(map, levelRef.current);
 
         map.resize();
@@ -155,16 +186,17 @@ export function MapView({
     }, 1200);
 
     const clickable = [
-      "proximiio-shop",
-      "proximiio-shop-booth",
-      "proximiio-dining",
-      "proximiio-entertainment",
-      "proximiio-anchor-shop",
-      "proximiio-facilities",
-      "proximiio-pois-icons",
-      "proximiio-pois-labels",
-      "proximiio-levelchangers",
-      "proximiio-parking_bays0",
+      "mall-shop",
+      "mall-shop-booth",
+      "mall-dining",
+      "mall-entertainment",
+      "mall-anchor-shop",
+      "mall-facilities",
+      "mall-pois-icons",
+      "mall-pois-labels",
+      "mall-levelchangers",
+      "mall-escalator-stairs-base",
+      "mall-parking_bays0",
     ];
 
     map.on("click", (e: MapMouseEvent) => {
@@ -220,13 +252,29 @@ export function MapView({
     const map = mapRef.current;
     if (!map?.getStyle()) return;
     applyFloorLevel(map, level);
-  }, [level]);
+    syncLevelChangerSteps(
+      map,
+      data.features.features as GeoJSON.Feature[],
+      level
+    );
+    if (mapShowFeatures()) {
+      void syncVisitorStoreLogos(
+        map,
+        data.features.features as GeoJSON.Feature[],
+        level
+      );
+    }
+  }, [level, data]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map?.getStyle()) return;
-    setHighlight(map, selected);
-    if (selected) {
+    const onThisFloor =
+      selected &&
+      (selected.properties?.level == null ||
+        Number(selected.properties.level) === level);
+    setHighlight(map, onThisFloor ? selected : null);
+    if (onThisFloor && selected) {
       const c = getFeatureCenter(selected);
       if (c) {
         map.easeTo({
@@ -236,7 +284,7 @@ export function MapView({
         });
       }
     }
-  }, [selected]);
+  }, [selected, level]);
 
   useEffect(() => {
     const map = mapRef.current;

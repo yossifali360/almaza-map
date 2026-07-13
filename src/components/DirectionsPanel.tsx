@@ -25,9 +25,8 @@ function slotLabel(f: IndoorFeature | null, empty: string): string {
   if (!f) return empty;
   const title = featureTitle(f);
   const level = f.properties?.level;
-  return title
-    ? `${title}${level != null ? ` (L${level})` : ""}`
-    : empty;
+  const label = title || "Selected place";
+  return `${label}${level != null && Number.isFinite(Number(level)) ? ` (L${level})` : ""}`;
 }
 
 export function DirectionsPanel({

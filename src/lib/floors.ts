@@ -18,10 +18,6 @@ export function floorLabel(floor: Floor): string {
   return floor.name;
 }
 
-export function rasterLevelParam(level: number): string {
-  return String(level);
-}
-
 export function findFloorByLevel(floors: Floor[], level: number): Floor | undefined {
   return floors.find((f) => f.level === level);
 }

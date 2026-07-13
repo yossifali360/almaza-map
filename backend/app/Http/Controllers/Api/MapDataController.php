@@ -37,6 +37,8 @@ class MapDataController extends Controller
     public function features(): JsonResponse
     {
         $features = MapFeature::query()
+            ->placed()
+            ->with('store.group')
             ->orderBy('type')
             ->get()
             ->map->toGeoJsonFeature()

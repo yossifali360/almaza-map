@@ -53,8 +53,13 @@ class DxfImportController extends Controller
         $absolute = \Storage::disk('local')->path($stored);
         $preview = $this->service->previewFromPath($absolute);
 
+        $filename = $file->getClientOriginalName();
+        if (! mb_check_encoding($filename, 'UTF-8')) {
+            $filename = mb_scrub($filename, 'UTF-8');
+        }
+
         $import = DxfImport::create([
-            'filename' => $file->getClientOriginalName(),
+            'filename' => $filename,
             'stored_path' => $stored,
             'floor_id' => $floor?->id,
             'level' => $level,
@@ -88,7 +93,7 @@ class DxfImportController extends Controller
         $data = $request->validate([
             'layer_mapping' => 'required|array',
             'layer_mapping.*' => 'nullable|string|max:64',
-            'geo_mode' => 'required|in:origin_scale,anchors',
+            'geo_mode' => 'required|in:blank,origin_scale,anchors',
             'origin_x' => 'nullable|numeric',
             'origin_y' => 'nullable|numeric',
             'origin_lng' => 'nullable|numeric',

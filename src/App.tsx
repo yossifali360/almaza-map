@@ -20,6 +20,8 @@ import {
 import { findFloorByLevel } from "./lib/floors";
 import {
   computeRoute,
+  explainNoRoute,
+  noRouteHint,
   warmupRoutingGraph,
   type RouteStep,
 } from "./lib/routing";
@@ -191,7 +193,7 @@ export default function App() {
             setRoute(null);
             setRouteSteps([]);
             setRouteHint(
-              "No walkable corridor route found. Try places closer to walkways."
+              noRouteHint(explainNoRoute(data.features.features, from, to))
             );
             return;
           }
@@ -452,7 +454,21 @@ export default function App() {
         ) : null}
       </div>
 
-      <FloorSwitcher floors={data.floors} level={level} onChange={setLevel} />
+      <FloorSwitcher
+        floors={data.floors}
+        level={level}
+        onChange={(lvl) => {
+          setLevel(lvl);
+          if (
+            selected &&
+            selected.properties?.level != null &&
+            Number(selected.properties.level) !== lvl
+          ) {
+            setSelected(null);
+            if (panel === "poi") setPanel("none");
+          }
+        }}
+      />
 
       <div
         className={floorFade ? "floor-fade visible" : "floor-fade"}

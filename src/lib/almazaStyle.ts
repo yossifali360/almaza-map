@@ -1,9 +1,47 @@
-import type { StyleSpecification } from "maplibre-gl";
+import type {
+  FilterSpecification,
+  LineLayerSpecification,
+  StyleSpecification,
+} from "maplibre-gl";
+import { mapShowCorridors, mapShowGates } from "./mapEnv";
+
+const PATH_CORRIDOR_FILTER: FilterSpecification = [
+  "all",
+  [
+    "any",
+    ["==", ["get", "class"], "path"],
+    ["==", ["get", "type"], "path-network"],
+    ["==", ["get", "type"], "routing"],
+  ],
+  ["==", ["to-number", ["get", "level"]], 0],
+];
 
 /** Almaza-like style that avoids hanging TileJSON / heavy OSM vector layers. */
 export function buildAlmazaStyle(
   center: [number, number]
 ): StyleSpecification {
+  const corridorPreview: LineLayerSpecification[] = mapShowCorridors()
+    ? [
+        {
+          id: "mall-path-network",
+          type: "line",
+          source: "main",
+          minzoom: 15,
+          filter: PATH_CORRIDOR_FILTER,
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": "#94A3B8",
+            "line-width": 2.5,
+            "line-opacity": 0.45,
+            "line-dasharray": [2, 1.5],
+          },
+        },
+      ]
+    : [];
+
   return {
     version: 8,
     name: "Almaza Indoor",
@@ -11,7 +49,8 @@ export function buildAlmazaStyle(
     zoom: 17,
     pitch: 26,
     bearing: -87,
-    glyphs: "https://api.proximi.fi/fonts/{fontstack}/{range}.pbf",
+    // Served from repo `public/fonts` (Noto Sans Bold/Regular glyph PBFs)
+    glyphs: "/fonts/{fontstack}/{range}.pbf",
     sources: {
       osmraster: {
         type: "raster",
@@ -21,6 +60,10 @@ export function buildAlmazaStyle(
         maxzoom: 20,
       },
       main: {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      },
+      "level-changer-steps": {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
       },
@@ -42,7 +85,7 @@ export function buildAlmazaStyle(
         paint: { "raster-opacity": 0.55 },
       },
       {
-        id: "proximiio-floors",
+        id: "mall-floors",
         type: "fill",
         source: "main",
         filter: [
@@ -56,7 +99,22 @@ export function buildAlmazaStyle(
         },
       },
       {
-        id: "proximiio-shop",
+        id: "mall-walkable",
+        type: "fill",
+        source: "main",
+        filter: [
+          "all",
+          ["==", ["get", "type"], "walkable"],
+          ["==", ["to-number", ["get", "level"]], 0],
+        ],
+        paint: {
+          "fill-color": "#67e8f9",
+          "fill-opacity": 0.18,
+          "fill-outline-color": "#22d3ee",
+        },
+      },
+      {
+        id: "mall-shop",
         type: "fill-extrusion",
         source: "main",
         minzoom: 15,
@@ -66,13 +124,13 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": "#00C1D5",
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#00C1D5"],
           "fill-extrusion-height": 3,
           "fill-extrusion-opacity": 1,
         },
       },
       {
-        id: "proximiio-shop-booth",
+        id: "mall-shop-booth",
         type: "fill-extrusion",
         source: "main",
         minzoom: 15,
@@ -82,13 +140,13 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": "#00C1D5",
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#00C1D5"],
           "fill-extrusion-height": 2.5,
           "fill-extrusion-opacity": 1,
         },
       },
       {
-        id: "proximiio-dining",
+        id: "mall-dining",
         type: "fill-extrusion",
         source: "main",
         minzoom: 15,
@@ -98,13 +156,13 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": "#FF8A3D",
-          "fill-extrusion-height": 3,
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#FF8A3D"],
+                                              "fill-extrusion-height": 3,
           "fill-extrusion-opacity": 1,
         },
       },
       {
-        id: "proximiio-entertainment",
+        id: "mall-entertainment",
         type: "fill-extrusion",
         source: "main",
         minzoom: 15,
@@ -120,13 +178,13 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": "#A78BFA",
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#A78BFA"],
           "fill-extrusion-height": 4,
           "fill-extrusion-opacity": 1,
         },
       },
       {
-        id: "proximiio-anchor-shop",
+        id: "mall-anchor-shop",
         type: "fill-extrusion",
         source: "main",
         minzoom: 15,
@@ -136,13 +194,13 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": "#00A8B8",
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#00A8B8"],
           "fill-extrusion-height": 4,
           "fill-extrusion-opacity": 1,
         },
       },
       {
-        id: "proximiio-facilities",
+        id: "mall-facilities",
         type: "fill-extrusion",
         source: "main",
         minzoom: 15,
@@ -152,13 +210,13 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": "#94A3B8",
+          "fill-extrusion-color": ["coalesce", ["get", "color"], "#94A3B8"],
           "fill-extrusion-height": 2.5,
           "fill-extrusion-opacity": 1,
         },
       },
       {
-        id: "proximiio-elevator",
+        id: "mall-elevator",
         type: "fill-extrusion",
         source: "main",
         filter: [
@@ -168,12 +226,50 @@ export function buildAlmazaStyle(
         ],
         paint: {
           "fill-extrusion-color": "#64748B",
-          "fill-extrusion-height": 2,
+          "fill-extrusion-height": 2.4,
+          "fill-extrusion-base": 0,
           "fill-extrusion-opacity": 1,
         },
       },
       {
-        id: "proximiio-parking_bays0",
+        // Footprint under steps (subtle) so empty escalator/stairs still select
+        id: "mall-escalator-stairs-base",
+        type: "fill",
+        source: "main",
+        filter: [
+          "all",
+          [
+            "match",
+            ["get", "type"],
+            ["escalator", "stairs"],
+            true,
+            false,
+          ],
+          ["==", ["to-number", ["get", "level"]], 0],
+        ],
+        paint: {
+          "fill-color": "#64748B",
+          "fill-opacity": 0.35,
+        },
+      },
+      {
+        id: "mall-level-changer-steps",
+        type: "fill-extrusion",
+        source: "level-changer-steps",
+        filter: ["==", ["to-number", ["get", "level"]], 0],
+        paint: {
+          "fill-extrusion-color": [
+            "coalesce",
+            ["get", "color"],
+            "#64748B",
+          ],
+          "fill-extrusion-base": ["get", "extrusion_base"],
+          "fill-extrusion-height": ["get", "extrusion_height"],
+          "fill-extrusion-opacity": 1,
+        },
+      },
+      {
+        id: "mall-parking_bays0",
         type: "fill",
         source: "main",
         filter: [
@@ -193,13 +289,13 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-color": "#CBD5E1",
+          "fill-color": ["coalesce", ["get", "color"], "#CBD5E1"],
           "fill-opacity": 0.7,
           "fill-outline-color": "#94A3B8",
         },
       },
       {
-        id: "proximiio-pois-icons",
+        id: "mall-pois-icons",
         type: "symbol",
         source: "main",
         minzoom: 16,
@@ -225,7 +321,7 @@ export function buildAlmazaStyle(
         },
       },
       {
-        id: "proximiio-pois-labels",
+        id: "mall-pois-labels",
         type: "symbol",
         source: "main",
         minzoom: 17,
@@ -246,7 +342,7 @@ export function buildAlmazaStyle(
             20,
             14,
           ],
-          "text-font": ["Klokantech Noto Sans Bold"],
+          "text-font": ["Noto Sans Bold"],
           "text-offset": [0, 1.4],
           "text-anchor": "top",
           "text-max-width": 8,
@@ -259,7 +355,7 @@ export function buildAlmazaStyle(
         },
       },
       {
-        id: "proximiio-levelchangers",
+        id: "mall-levelchangers",
         type: "symbol",
         source: "main",
         minzoom: 16,
@@ -268,7 +364,7 @@ export function buildAlmazaStyle(
           [
             "match",
             ["get", "type"],
-            ["elevator", "escalator"],
+            ["elevator", "escalator", "stairs"],
             true,
             false,
           ],
@@ -281,8 +377,31 @@ export function buildAlmazaStyle(
           "icon-allow-overlap": true,
         },
       },
+      ...corridorPreview,
+      ...(mapShowGates()
+        ? [
+            {
+              id: "mall-gates",
+              type: "circle" as const,
+              source: "main",
+              minzoom: 16,
+              filter: [
+                "all",
+                ["==", ["get", "type"], "gate"],
+                ["==", ["to-number", ["get", "level"]], 0],
+              ] as FilterSpecification,
+              paint: {
+                "circle-radius": 4.5,
+                "circle-color": "#22c55e",
+                "circle-stroke-color": "#ffffff",
+                "circle-stroke-width": 1.5,
+                "circle-opacity": 0.95,
+              },
+            },
+          ]
+        : []),
       {
-        id: "proximiio-routing-line-casing",
+        id: "mall-routing-line-casing",
         type: "line",
         source: "route",
         layout: {
@@ -297,7 +416,7 @@ export function buildAlmazaStyle(
         },
       },
       {
-        id: "proximiio-routing-line-remaining",
+        id: "mall-routing-line-remaining",
         type: "line",
         source: "route",
         layout: {

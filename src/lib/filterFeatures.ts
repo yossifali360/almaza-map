@@ -68,7 +68,11 @@ export function featureTitle(f: IndoorFeature): string {
   return (
     p.title_i18n?.en ||
     p.title ||
+    (typeof p.store_name === "string" ? p.store_name : "") ||
+    (typeof p.group_name === "string" ? p.group_name : "") ||
     (typeof p.title_i18n?.ar === "string" ? p.title_i18n.ar : "") ||
+    (typeof p.type === "string" ? p.type : "") ||
+    (p.id != null ? String(p.id) : "") ||
     ""
   );
 }
@@ -83,7 +87,8 @@ export function searchableFeatures(
     if (!title) return false;
     const type = f.properties?.type;
     if (type === "poi" || type === "landmark") return true;
-    if (type === "elevator" || type === "escalator") return false;
+    if (type === "elevator" || type === "escalator" || type === "stairs") return false;
+    if (type === "path-network" || type === "floor" || type === "walkable" || type === "gate") return false;
     const amenityTitle = f.properties?.amenity
       ? amenityMap.get(f.properties.amenity)
       : undefined;

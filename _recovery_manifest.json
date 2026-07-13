@@ -1,0 +1,43 @@
+﻿{
+    "routing_source":  "Local History WhIZ.ts (walkable removed, path-network present)",
+    "almazaStyle_source":  "Local History uChn.ts",
+    "sources":  [
+                    "transcripts x3",
+                    "Cursor Local History x5"
+                ],
+    "admin_src_files":  [
+                            "admin/src/index.css",
+                            "admin/src/main.tsx",
+                            "admin/src/vite-env.d.ts",
+                            "admin/src/api/client.ts",
+                            "admin/src/app/App.tsx",
+                            "admin/src/components/RequireAuth.tsx",
+                            "admin/src/components/ResourceForm.tsx",
+                            "admin/src/components/ResourceTable.tsx",
+                            "admin/src/config/auth.ts",
+                            "admin/src/config/axios.ts",
+                            "admin/src/layouts/AdminLayout.tsx",
+                            "admin/src/modules/studio/api.ts",
+                            "admin/src/modules/studio/geometry.ts",
+                            "admin/src/modules/studio/logos.ts",
+                            "admin/src/modules/studio/MapStudioPage.tsx",
+                            "admin/src/modules/studio/studioHistory.ts",
+                            "admin/src/modules/studio/TraceOverlay.tsx",
+                            "admin/src/pages/amenities.tsx",
+                            "admin/src/pages/DashboardPage.tsx",
+                            "admin/src/pages/DxfImportPages.tsx",
+                            "admin/src/pages/features.tsx",
+                            "admin/src/pages/floors.tsx",
+                            "admin/src/pages/GeoJsonImportPage.tsx",
+                            "admin/src/pages/groups.tsx",
+                            "admin/src/pages/LoginPage.tsx",
+                            "admin/src/pages/stores.tsx"
+                        ],
+    "notes":  [
+                  "MapStudioPage had 23 failed intermediate StrReplace ops but final Writes + 128 successful patches restore undo/redo/logos/path-network",
+                  "App.tsx walkable-era intermediate patches intentionally not applied; final corridor hint message restored",
+                  "admin/index.html present with Almaza Admin title"
+              ],
+    "recovered_at":  "2026-07-13T18:27:48.8175729+03:00",
+    "geometry_source":  "Local History w1b3.ts"
+}

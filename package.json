@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:map": "vite",
+    "dev:admin": "npm --prefix admin run dev",
     "dev:api": "npm --prefix backend run dev",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

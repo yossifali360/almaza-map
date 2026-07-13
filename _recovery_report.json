@@ -1,0 +1,1081 @@
+{
+  "recovered": [
+    {
+      "path": ".env",
+      "bytes": 333,
+      "source": "write",
+      "writes": 3,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": ".env.example",
+      "bytes": 243,
+      "source": "write",
+      "writes": 2,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "admin/.env",
+      "bytes": 19,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/.env.example",
+      "bytes": 107,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/api/client.ts",
+      "bytes": 1690,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/app/App.tsx",
+      "bytes": 3001,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/components/RequireAuth.tsx",
+      "bytes": 232,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/components/ResourceForm.tsx",
+      "bytes": 776,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/components/ResourceTable.tsx",
+      "bytes": 2388,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/config/auth.ts",
+      "bytes": 393,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/config/axios.ts",
+      "bytes": 715,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/index.css",
+      "bytes": 1705,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/layouts/AdminLayout.tsx",
+      "bytes": 1761,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/main.tsx",
+      "bytes": 234,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/modules/studio/api.ts",
+      "bytes": 1348,
+      "source": "write+patches",
+      "writes": 2,
+      "patchesOk": 3,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/modules/studio/geometry.ts",
+      "bytes": 2548,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 1,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    },
+    {
+      "path": "admin/src/modules/studio/logos.ts",
+      "bytes": 18367,
+      "source": "write+patches",
+      "writes": 3,
+      "patchesOk": 10,
+      "patchesFail": 1,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    },
+    {
+      "path": "admin/src/modules/studio/MapStudioPage.tsx",
+      "bytes": 48722,
+      "source": "write+patches",
+      "writes": 2,
+      "patchesOk": 128,
+      "patchesFail": 23,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    },
+    {
+      "path": "admin/src/modules/studio/studioHistory.ts",
+      "bytes": 2815,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/modules/studio/TraceOverlay.tsx",
+      "bytes": 9984,
+      "source": "write+patches",
+      "writes": 2,
+      "patchesOk": 11,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/pages/amenities.tsx",
+      "bytes": 3885,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/pages/DashboardPage.tsx",
+      "bytes": 1738,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/pages/DxfImportPages.tsx",
+      "bytes": 6257,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/pages/features.tsx",
+      "bytes": 6650,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/pages/floors.tsx",
+      "bytes": 4526,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/pages/GeoJsonImportPage.tsx",
+      "bytes": 3195,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/pages/groups.tsx",
+      "bytes": 6221,
+      "source": "write",
+      "writes": 3,
+      "patchesOk": 0,
+      "patchesFail": 1,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    },
+    {
+      "path": "admin/src/pages/LoginPage.tsx",
+      "bytes": 1542,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/src/pages/stores.tsx",
+      "bytes": 4464,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "admin/vite.config.ts",
+      "bytes": 437,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/.env",
+      "bytes": 2275,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 1,
+      "patchesFail": 1,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": true
+    },
+    {
+      "path": "backend/.env.example",
+      "bytes": 1492,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 2,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Console/Commands/SeedMapFromStatic.php",
+      "bytes": 5172,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Admin/DxfImportController.php",
+      "bytes": 4498,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 2,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Admin/FeatureController.php",
+      "bytes": 6187,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 4,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Admin/GroupController.php",
+      "bytes": 3566,
+      "source": "write+patches",
+      "writes": 2,
+      "patchesOk": 1,
+      "patchesFail": 1,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    },
+    {
+      "path": "backend/app/Http/Controllers/Admin/StoreController.php",
+      "bytes": 3331,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Admin/StudioController.php",
+      "bytes": 4827,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 3,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Api/Admin/AmenityController.php",
+      "bytes": 1831,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Api/Admin/AuthController.php",
+      "bytes": 840,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Api/Admin/DashboardController.php",
+      "bytes": 1016,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Api/Admin/DxfImportController.php",
+      "bytes": 4034,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Api/Admin/FeatureController.php",
+      "bytes": 1672,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Api/Admin/FloorController.php",
+      "bytes": 1663,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Api/Admin/GeoJsonImportController.php",
+      "bytes": 3039,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Api/Admin/GroupController.php",
+      "bytes": 1654,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Api/Admin/PlaceController.php",
+      "bytes": 442,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Api/Admin/StoreController.php",
+      "bytes": 1875,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Api/Admin/StudioController.php",
+      "bytes": 4408,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 4,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Controllers/Api/MapDataController.php",
+      "bytes": 1788,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Middleware/AdminToken.php",
+      "bytes": 1433,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Requests/Admin/AmenityRequest.php",
+      "bytes": 691,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Requests/Admin/FeatureRequest.php",
+      "bytes": 1876,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 3,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Requests/Admin/FloorRequest.php",
+      "bytes": 761,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Requests/Admin/GroupRequest.php",
+      "bytes": 1259,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 2,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Requests/Admin/StoreRequest.php",
+      "bytes": 610,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Resources/Admin/AmenityResource.php",
+      "bytes": 599,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Resources/Admin/FeatureResource.php",
+      "bytes": 1560,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Resources/Admin/FloorResource.php",
+      "bytes": 821,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Resources/Admin/GroupResource.php",
+      "bytes": 723,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 2,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Resources/Admin/PlaceResource.php",
+      "bytes": 491,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Http/Resources/Admin/StoreResource.php",
+      "bytes": 1071,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Models/Group.php",
+      "bytes": 1112,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 2,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Models/MapFeature.php",
+      "bytes": 4483,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 5,
+      "patchesFail": 1,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    },
+    {
+      "path": "backend/app/Models/Store.php",
+      "bytes": 1121,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Services/AmenityService.php",
+      "bytes": 1721,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Services/DxfImportService.php",
+      "bytes": 6049,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 5,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Services/DxfParser.php",
+      "bytes": 8917,
+      "source": "write+patches",
+      "writes": 2,
+      "patchesOk": 2,
+      "patchesFail": 0,
+      "lastTranscript": "a893c733-d4ba-4af1-9d46-ba703302b318",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Services/FeaturePlacementService.php",
+      "bytes": 2234,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Services/FeatureService.php",
+      "bytes": 3044,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 5,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Services/FloorService.php",
+      "bytes": 659,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Services/GeoJsonImportService.php",
+      "bytes": 6797,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 2,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Services/GroupService.php",
+      "bytes": 2039,
+      "source": "write",
+      "writes": 2,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/app/Services/StoreService.php",
+      "bytes": 1416,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/bootstrap/app.php",
+      "bytes": 1096,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/clear-map-data.php",
+      "bytes": 1018,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/config/cors.php",
+      "bytes": 555,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/config/map.php",
+      "bytes": 302,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/database/migrations/2026_07_13_120000_create_groups_stores_and_feature_placement.php",
+      "bytes": 5592,
+      "source": "write",
+      "writes": 2,
+      "patchesOk": 2,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/database/migrations/2026_07_13_150000_add_color_to_groups.php",
+      "bytes": 962,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/database/migrations/2026_07_13_160000_add_level_changer_flags_to_groups.php",
+      "bytes": 727,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/resources/views/admin/dxf/map.blade.php",
+      "bytes": 3756,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/resources/views/admin/features/form.blade.php",
+      "bytes": 4831,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/resources/views/admin/features/index.blade.php",
+      "bytes": 2708,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/resources/views/admin/groups/form.blade.php",
+      "bytes": 1824,
+      "source": "write",
+      "writes": 2,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/resources/views/admin/groups/index.blade.php",
+      "bytes": 1318,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/resources/views/admin/layout.blade.php",
+      "bytes": 5375,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 1,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/resources/views/admin/stores/form.blade.php",
+      "bytes": 1741,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/resources/views/admin/stores/index.blade.php",
+      "bytes": 1280,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "backend/resources/views/admin/studio/index.blade.php",
+      "bytes": 50216,
+      "source": "write+patches",
+      "writes": 3,
+      "patchesOk": 25,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/routes/api.php",
+      "bytes": 2945,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "backend/routes/web.php",
+      "bytes": 966,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 5,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    },
+    {
+      "path": "docs/MAP-A-TO-Z.md",
+      "bytes": 22700,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 3,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "package.json",
+      "bytes": 688,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 0,
+      "patchesFail": 1,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    },
+    {
+      "path": "scripts/export-almaza-dxf.mjs",
+      "bytes": 9848,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "src/App.tsx",
+      "bytes": 19736,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 0,
+      "patchesFail": 6,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    },
+    {
+      "path": "src/components/MapView.tsx",
+      "bytes": 7391,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 2,
+      "patchesFail": 4,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    },
+    {
+      "path": "src/lib/almazaStyle.ts",
+      "bytes": 8587,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 1,
+      "patchesFail": 5,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    },
+    {
+      "path": "src/lib/featureLogos.ts",
+      "bytes": 4155,
+      "source": "write+patches",
+      "writes": 3,
+      "patchesOk": 3,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "src/lib/filterFeatures.ts",
+      "bytes": 5349,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 4,
+      "patchesFail": 0,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": false
+    },
+    {
+      "path": "src/lib/mapEnv.ts",
+      "bytes": 729,
+      "source": "write",
+      "writes": 1,
+      "patchesOk": 0,
+      "patchesFail": 0,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": false
+    },
+    {
+      "path": "src/lib/routing.ts",
+      "bytes": 16907,
+      "source": "write+patches",
+      "writes": 1,
+      "patchesOk": 6,
+      "patchesFail": 3,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    },
+    {
+      "path": "src/lib/style.ts",
+      "bytes": 9236,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 0,
+      "patchesFail": 3,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": true
+    },
+    {
+      "path": "src/vite-env.d.ts",
+      "bytes": 231,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 0,
+      "patchesFail": 2,
+      "lastTranscript": "a64d08f4-f7be-422b-81fe-7f891ca9bafb",
+      "partial": true
+    },
+    {
+      "path": "vite.config.ts",
+      "bytes": 473,
+      "source": "disk+patches",
+      "writes": 0,
+      "patchesOk": 1,
+      "patchesFail": 1,
+      "lastTranscript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+      "partial": true
+    }
+  ],
+  "unrecovered": [
+    {
+      "path": "admin/index.html",
+      "reason": "no_write_base (1 failed patches, 0 ok)",
+      "writes": 0,
+      "patchesOk": 0,
+      "patchesFail": 1,
+      "failed": [
+        {
+          "seq": 158,
+          "reason": "no_base",
+          "transcript": "d8046eac-bbcb-4ed2-9e76-e1a3b9302252",
+          "line": 77,
+          "oldPreview": "    <title>admin</title>"
+        }
+      ]
+    }
+  ],
+  "deleted": [
+    "admin/src/App.css",
+    "admin/src/App.tsx",
+    "backend/clear-features.php"
+  ],
+  "stats": {
+    "ops": 429,
+    "paths": 109
+  }
+}

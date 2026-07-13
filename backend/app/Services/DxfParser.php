@@ -4,31 +4,80 @@ namespace App\Services;
 
 /**
  * Minimal DXF reader for LWPOLYLINE, POLYLINE, LINE, POINT entities.
+ * Streams group-code pairs so large CAD exports do not exhaust memory.
  */
 class DxfParser
 {
+    /** @var resource|null */
+    private $stream = null;
+
+    /** @var array{0: string, 1: string}|null */
+    private ?array $pushback = null;
+
     /**
-     * @return array{layers: list<string>, entities: list<array>}
+     * @return array{layers: list<string>, entities: list<array>, entity_count: int}
      */
     public function parse(string $contents): array
     {
-        $pairs = $this->toPairs($contents);
+        $stream = fopen('php://temp', 'r+');
+        if ($stream === false) {
+            throw new \RuntimeException('Unable to open temp stream for DXF parse');
+        }
+
+        fwrite($stream, $contents);
+        rewind($stream);
+
+        try {
+            return $this->parseStream($stream);
+        } finally {
+            fclose($stream);
+            $this->stream = null;
+            $this->pushback = null;
+        }
+    }
+
+    /**
+     * @return array{layers: list<string>, entities: list<array>, entity_count: int}
+     */
+    public function parseFile(string $absolutePath): array
+    {
+        $stream = fopen($absolutePath, 'rb');
+        if ($stream === false) {
+            throw new \RuntimeException("Unable to open DXF: {$absolutePath}");
+        }
+
+        try {
+            return $this->parseStream($stream);
+        } finally {
+            fclose($stream);
+            $this->stream = null;
+            $this->pushback = null;
+        }
+    }
+
+    /**
+     * @param  resource  $stream
+     * @return array{layers: list<string>, entities: list<array>, entity_count: int}
+     */
+    private function parseStream($stream): array
+    {
+        $this->stream = $stream;
+        $this->pushback = null;
+
         $entities = [];
         $layers = [];
-        $i = 0;
-        $n = count($pairs);
 
-        while ($i < $n) {
-            [$code, $value] = $pairs[$i];
-            if ($code === '0' && in_array($value, ['LWPOLYLINE', 'POLYLINE', 'LINE', 'POINT'], true)) {
-                $entity = $this->readEntity($pairs, $i, $value);
-                if ($entity !== null) {
-                    $entities[] = $entity;
-                    $layers[$entity['layer']] = true;
-                }
+        while (($pair = $this->nextPair()) !== null) {
+            [$code, $value] = $pair;
+            if ($code !== '0' || ! in_array($value, ['LWPOLYLINE', 'POLYLINE', 'LINE', 'POINT'], true)) {
                 continue;
             }
-            $i++;
+
+            $entity = $this->readEntity($value);
+            if ($entity !== null) {
+                $entities[] = $entity;
+                $layers[$entity['layer']] = true;
+            }
         }
 
         $layerNames = array_keys($layers);
@@ -42,31 +91,79 @@ class DxfParser
     }
 
     /**
-     * @return list<array{0: string, 1: string}>
+     * @return array{0: string, 1: string}|null
      */
-    private function toPairs(string $contents): array
+    private function nextPair(): ?array
     {
-        $lines = preg_split("/\r\n|\n|\r/", $contents) ?: [];
-        $pairs = [];
-        $count = count($lines);
+        if ($this->pushback !== null) {
+            $pair = $this->pushback;
+            $this->pushback = null;
 
-        for ($i = 0; $i + 1 < $count; $i += 2) {
-            $code = trim($lines[$i]);
-            $value = rtrim($lines[$i + 1], "\r");
-            if ($code === '' && $value === '' && $i + 2 >= $count) {
-                break;
-            }
-            $pairs[] = [$code, $value];
+            return $pair;
         }
 
-        return $pairs;
+        $codeLine = fgets($this->stream);
+        if ($codeLine === false) {
+            return null;
+        }
+
+        $valueLine = fgets($this->stream);
+        if ($valueLine === false) {
+            return null;
+        }
+
+        $code = trim($codeLine);
+        $value = rtrim($valueLine, "\r\n");
+
+        if ($code === '' && $value === '' && feof($this->stream)) {
+            return null;
+        }
+
+        // Layer names and text often use CAD code pages (e.g. Windows-1256).
+        if ($code === '8' || $code === '1' || $code === '2' || $code === '3') {
+            $value = $this->toUtf8($value);
+        }
+
+        return [$code, $value];
+    }
+
+    private function toUtf8(string $value): string
+    {
+        if ($value === '' || mb_check_encoding($value, 'UTF-8')) {
+            return $value;
+        }
+
+        foreach (['ISO-8859-6', 'Windows-1252', 'ISO-8859-1'] as $from) {
+            try {
+                $converted = mb_convert_encoding($value, 'UTF-8', $from);
+            } catch (\ValueError) {
+                continue;
+            }
+            if (is_string($converted) && $converted !== '' && mb_check_encoding($converted, 'UTF-8')) {
+                return $converted;
+            }
+        }
+
+        $iconv = @iconv('CP1256', 'UTF-8//IGNORE', $value);
+        if (is_string($iconv) && $iconv !== '') {
+            return $iconv;
+        }
+
+        return mb_scrub($value, 'UTF-8');
     }
 
     /**
-     * @param  list<array{0: string, 1: string}>  $pairs
+     * @param  array{0: string, 1: string}  $pair
+     */
+    private function unreadPair(array $pair): void
+    {
+        $this->pushback = $pair;
+    }
+
+    /**
      * @return array{type: string, layer: string, closed: bool, points: list<array{0: float, 1: float}>}|null
      */
-    private function readEntity(array $pairs, int &$i, string $type): ?array
+    private function readEntity(string $type): ?array
     {
         $layer = '0';
         $closed = false;
@@ -77,57 +174,14 @@ class DxfParser
         $y1 = null;
         $x2 = null;
         $y2 = null;
-        $vertices = [];
-        $i++;
 
         if ($type === 'POLYLINE') {
-            while ($i < count($pairs)) {
-                [$code, $value] = $pairs[$i];
-                if ($code === '0') {
-                    if ($value === 'VERTEX') {
-                        $vx = null;
-                        $vy = null;
-                        $i++;
-                        while ($i < count($pairs)) {
-                            [$c, $v] = $pairs[$i];
-                            if ($c === '0') {
-                                break;
-                            }
-                            if ($c === '8') {
-                                $layer = $v;
-                            }
-                            if ($c === '10') {
-                                $vx = (float) $v;
-                            }
-                            if ($c === '20') {
-                                $vy = (float) $v;
-                            }
-                            $i++;
-                        }
-                        if ($vx !== null && $vy !== null) {
-                            $vertices[] = [$vx, $vy];
-                        }
-                        continue;
-                    }
-                    if ($value === 'SEQEND') {
-                        $i++;
-                        break;
-                    }
-                    break;
-                }
-                if ($code === '8') {
-                    $layer = $value;
-                }
-                if ($code === '70' && (((int) $value) & 1) === 1) {
-                    $closed = true;
-                }
-                $i++;
-            }
-            $points = $vertices;
+            $points = $this->readPolylineVertices($layer, $closed);
         } else {
-            while ($i < count($pairs)) {
-                [$code, $value] = $pairs[$i];
+            while (($pair = $this->nextPair()) !== null) {
+                [$code, $value] = $pair;
                 if ($code === '0') {
+                    $this->unreadPair($pair);
                     break;
                 }
                 if ($code === '8') {
@@ -167,7 +221,6 @@ class DxfParser
                         $y = (float) $value;
                     }
                 }
-                $i++;
             }
 
             if ($type === 'LINE' && $x1 !== null && $y1 !== null && $x2 !== null && $y2 !== null) {
@@ -182,13 +235,11 @@ class DxfParser
             return null;
         }
 
-        if ($type === 'LWPOLYLINE' || $type === 'POLYLINE') {
-            if ($closed && count($points) > 2) {
-                $first = $points[0];
-                $last = $points[count($points) - 1];
-                if ($first[0] !== $last[0] || $first[1] !== $last[1]) {
-                    $points[] = $first;
-                }
+        if (($type === 'LWPOLYLINE' || $type === 'POLYLINE') && $closed && count($points) > 2) {
+            $first = $points[0];
+            $last = $points[count($points) - 1];
+            if ($first[0] !== $last[0] || $first[1] !== $last[1]) {
+                $points[] = $first;
             }
         }
 
@@ -198,5 +249,60 @@ class DxfParser
             'closed' => $closed || ($type === 'LWPOLYLINE' && count($points) > 3 && $points[0] === $points[count($points) - 1]),
             'points' => $points,
         ];
+    }
+
+    /**
+     * @return list<array{0: float, 1: float}>
+     */
+    private function readPolylineVertices(string &$layer, bool &$closed): array
+    {
+        $vertices = [];
+
+        while (($pair = $this->nextPair()) !== null) {
+            [$code, $value] = $pair;
+
+            if ($code === '0') {
+                if ($value === 'VERTEX') {
+                    $vx = null;
+                    $vy = null;
+                    while (($pair = $this->nextPair()) !== null) {
+                        [$c, $v] = $pair;
+                        if ($c === '0') {
+                            $this->unreadPair($pair);
+                            break;
+                        }
+                        if ($c === '8') {
+                            $layer = $v;
+                        }
+                        if ($c === '10') {
+                            $vx = (float) $v;
+                        }
+                        if ($c === '20') {
+                            $vy = (float) $v;
+                        }
+                    }
+                    if ($vx !== null && $vy !== null) {
+                        $vertices[] = [$vx, $vy];
+                    }
+                    continue;
+                }
+
+                if ($value === 'SEQEND') {
+                    break;
+                }
+
+                $this->unreadPair($pair);
+                break;
+            }
+
+            if ($code === '8') {
+                $layer = $value;
+            }
+            if ($code === '70' && (((int) $value) & 1) === 1) {
+                $closed = true;
+            }
+        }
+
+        return $vertices;
     }
 }

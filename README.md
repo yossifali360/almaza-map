@@ -1,23 +1,26 @@
 # Almaza Indoor Map
 
-Local clone of [City Centre Almaza Map](https://maps.proximi.ae/almaza) using **MapLibre GL**, with a **Laravel** backend for map data, amenities CRUD, and AutoCAD **DXF** import.
+Interactive indoor mall map using **MapLibre GL**, with a **Laravel** backend for map data, amenities CRUD, GeoJSON/CSV import, and AutoCAD **DXF** import.
 
 ## Run
 
 ```bash
 cd C:\Users\Youssef\Desktop\almaza-map
 npm install
-npm run download-data   # optional: refresh static Almaza snapshot used for seeding
 
 # Terminal 1 — API + admin
 npm run dev:api
 
 # Terminal 2 — map UI (proxies /api → :8000)
 npm run dev
+
+# Terminal 3 — React admin / Map Studio
+npm run dev:admin
 ```
 
 - Map: http://localhost:5173  
-- Admin: http://127.0.0.1:8000/admin (token in `backend/.env` → `ADMIN_TOKEN`)
+- Admin: http://localhost:5174 (or Laravel `/admin` if configured)
+- Token: `backend/.env` → `ADMIN_TOKEN`
 
 First-time backend setup:
 
@@ -31,9 +34,9 @@ php artisan map:seed-from-static
 
 ## Features
 
-- Pitched indoor map with OSM dark base + Almaza floor raster tiles
+- Pitched indoor map with dark basemap + vector shops / paths / POIs from your API
 - Floor switcher, search, categories, POI detail, A→B routing, find-my-car
-- Admin: amenities / floors / features CRUD + DXF import wizard
+- Admin: amenities / floors / features CRUD + GeoJSON/CSV + DXF import
 
 ## Data
 

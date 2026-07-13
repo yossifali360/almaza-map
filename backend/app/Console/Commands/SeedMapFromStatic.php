@@ -118,6 +118,7 @@ class SeedMapFromStatic extends Command
                     'amenity_id' => $props['amenity'] ?? null,
                     'usecase' => $props['usecase'] ?? null,
                     'visibility' => $props['visibility'] ?? null,
+                    'placement_status' => 'placed',
                     'geometry' => $feature['geometry'],
                     'metadata' => $props['metadata'] ?? null,
                     'properties_extra' => $extra ?: null,

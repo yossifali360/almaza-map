@@ -17,7 +17,7 @@ class DxfImportService
 
     public function previewFromPath(string $absolutePath): array
     {
-        $parsed = $this->parser->parse(file_get_contents($absolutePath) ?: '');
+        $parsed = $this->parser->parseFile($absolutePath);
         $extents = $this->georeferencer->extents($parsed['entities']);
 
         $byLayer = [];
@@ -26,12 +26,52 @@ class DxfImportService
             $byLayer[$layer] = ($byLayer[$layer] ?? 0) + 1;
         }
 
-        return [
+        // Ensure JSON-safe keys/values (CAD layer names may be non-UTF-8).
+        return $this->utf8Deep([
             'layers' => $parsed['layers'],
             'entity_count' => $parsed['entity_count'],
             'counts_by_layer' => $byLayer,
             'extents' => $extents,
-        ];
+        ]);
+    }
+
+    private function utf8Deep(mixed $value): mixed
+    {
+        if (is_string($value)) {
+            if (mb_check_encoding($value, 'UTF-8')) {
+                return $value;
+            }
+
+            foreach (['ISO-8859-6', 'Windows-1252', 'ISO-8859-1'] as $from) {
+                try {
+                    $converted = mb_convert_encoding($value, 'UTF-8', $from);
+                } catch (\ValueError) {
+                    continue;
+                }
+                if (is_string($converted) && mb_check_encoding($converted, 'UTF-8')) {
+                    return $converted;
+                }
+            }
+
+            $iconv = @iconv('CP1256', 'UTF-8//IGNORE', $value);
+            if (is_string($iconv) && $iconv !== '') {
+                return $iconv;
+            }
+
+            return mb_scrub($value, 'UTF-8');
+        }
+
+        if (is_array($value)) {
+            $out = [];
+            foreach ($value as $k => $v) {
+                $key = is_string($k) ? $this->utf8Deep($k) : $k;
+                $out[$key] = $this->utf8Deep($v);
+            }
+
+            return $out;
+        }
+
+        return $value;
     }
 
     /**
@@ -40,7 +80,7 @@ class DxfImportService
     public function commit(DxfImport $import, array $layerMapping, array $georeference): int
     {
         $path = Storage::disk('local')->path($import->stored_path);
-        $parsed = $this->parser->parse(file_get_contents($path) ?: '');
+        $parsed = $this->parser->parseFile($path);
         $extents = $this->georeferencer->extents($parsed['entities']);
 
         if (($georeference['mode'] ?? '') === 'anchors') {
@@ -65,21 +105,34 @@ class DxfImportService
                 continue;
             }
 
-            $coords = $this->georeferencer->transformRing($entity['points'], $georeference);
-            $geometry = $this->toGeometry($entity, $coords);
-            if ($geometry === null) {
-                continue;
+            $mode = $georeference['mode'] ?? 'blank';
+            $geometry = null;
+            $cadGeometry = [
+                'type' => $entity['type'],
+                'closed' => $entity['closed'] ?? false,
+                'points' => $entity['points'],
+            ];
+
+            if ($mode !== 'blank') {
+                $coords = $this->georeferencer->transformRing($entity['points'], $georeference);
+                $geometry = $this->toGeometry($entity, $coords);
+                if ($geometry === null) {
+                    continue;
+                }
             }
 
             $id = (string) Str::uuid();
             MapFeature::create([
                 'id' => $id,
                 'type' => $type,
+                'class' => $type === 'path-network' ? 'path' : null,
                 'level' => $level,
                 'floor_id' => $floorId,
                 'title' => null,
                 'usecase' => $type === 'poi' ? 'poi' : ($type === 'path-network' ? 'routing' : null),
+                'placement_status' => $geometry ? 'placed' : 'unplaced',
                 'geometry' => $geometry,
+                'cad_geometry' => $cadGeometry,
                 'metadata' => [
                     'source' => 'dxf',
                     'dxf_import_id' => $import->id,

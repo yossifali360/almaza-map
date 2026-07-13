@@ -37,6 +37,7 @@
         <h2 style="font-size:1.05rem;margin-top:1.5rem">Georeference</h2>
         <label>Mode</label>
         <select name="geo_mode" id="geo_mode">
+            <option value="blank" selected>blank (unplaced drafts — place later in Map Studio)</option>
             <option value="anchors" @selected($floor && $floor->anchors)>anchors (use floor corner anchors)</option>
             <option value="origin_scale">origin + scale + rotation</option>
         </select>
@@ -49,10 +50,11 @@
             <div><label>Meters per CAD unit</label><input name="meters_per_unit" type="number" step="any" value="1"></div>
             <div><label>Rotation deg</label><input name="rotation_deg" type="number" step="any" value="0"></div>
         </div>
+        <p class="muted"><strong>blank</strong> stores CAD points only; admin places X/Y/Z (lng/lat/level) in Features or Map Studio. Anchors / origin_scale still auto-place.</p>
         @if($floor && $floor->anchors)
             <p class="muted">Anchors mode stretches the CAD bounding box onto floor anchors (NW, NE, SW, SE).</p>
         @else
-            <p class="muted">This floor has no anchors — prefer origin_scale, or set anchors on the floor first.</p>
+            <p class="muted">This floor has no anchors — use blank or origin_scale, or set anchors on the floor first.</p>
         @endif
 
         <button class="btn" type="submit">Import features</button>

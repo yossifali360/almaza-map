@@ -58,7 +58,7 @@ class GeoJsonImportService
 
                 $payload = [
                     'type' => (string) $type,
-                    'class' => $props['class'] ?? null,
+                    'class' => $props['class'] ?? ($type === 'path-network' ? 'path' : null),
                     'level' => $level,
                     'floor_id' => $props['floor_id'] ?? $defaultFloorId,
                     'title' => $props['title'] ?? null,
@@ -66,6 +66,7 @@ class GeoJsonImportService
                     'amenity_id' => $props['amenity'] ?? ($props['amenity_id'] ?? null),
                     'usecase' => $props['usecase'] ?? null,
                     'visibility' => $props['visibility'] ?? null,
+                    'placement_status' => 'placed',
                     'geometry' => $geometry,
                     'metadata' => array_merge(
                         is_array($props['metadata'] ?? null) ? $props['metadata'] : [],
@@ -153,6 +154,9 @@ class GeoJsonImportService
                     'title' => $row['title'] ?: null,
                     'amenity_id' => $row['amenity_id'] ?? null,
                     'usecase' => $type === 'poi' ? 'poi' : null,
+                    'placement_status' => 'placed',
+                    'x' => $lng,
+                    'y' => $lat,
                     'geometry' => [
                         'type' => 'Point',
                         'coordinates' => [$lng, $lat],

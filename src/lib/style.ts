@@ -3,10 +3,6 @@ import type {
   GeoJSONSource,
   Map as MapLibreMap,
 } from "maplibre-gl";
-import { rasterLevelParam } from "./floors";
-
-const RASTER_URL =
-  "https://proximiio-tiles.fra1.cdn.digitaloceanspaces.com/ccal3/{LEVEL}/{z}/{x}/{y}.png";
 
 function patchLevelInFilter(filter: unknown, level: number): unknown {
   if (!Array.isArray(filter)) return filter;
@@ -37,7 +33,7 @@ export function applyFloorLevel(map: MapLibreMap, level: number): void {
 
   for (const layer of style.layers) {
     if (
-      !layer.id.startsWith("proximiio-") &&
+      !layer.id.startsWith("mall-") &&
       !layer.id.startsWith("polygons-") &&
       !layer.id.startsWith("parking_")
     ) {
@@ -52,39 +48,6 @@ export function applyFloorLevel(map: MapLibreMap, level: number): void {
       // ignore layers that reject filter updates
     }
   }
-
-  ensureRaster(map, level);
-}
-
-export function ensureRaster(map: MapLibreMap, level: number): void {
-  const tiles = [RASTER_URL.replace("{LEVEL}", rasterLevelParam(level))];
-
-  if (map.getSource("raster-tiles")) {
-    if (map.getLayer("raster-tiles")) map.removeLayer("raster-tiles");
-    map.removeSource("raster-tiles");
-  }
-
-  map.addSource("raster-tiles", {
-    type: "raster",
-    tiles,
-    tileSize: 256,
-    minzoom: 12,
-    maxzoom: 20,
-  });
-
-  const before =
-    map.getStyle().layers?.find((l) => l.id.startsWith("proximiio-"))?.id ||
-    undefined;
-
-  map.addLayer(
-    {
-      id: "raster-tiles",
-      type: "raster",
-      source: "raster-tiles",
-      paint: { "raster-opacity": 1 },
-    },
-    before
-  );
 }
 
 export function setRouteData(
@@ -100,9 +63,9 @@ export function setRouteData(
     map.addSource("route", { type: "geojson", data: empty });
   }
 
-  if (!map.getLayer("proximiio-routing-line-casing")) {
+  if (!map.getLayer("mall-routing-line-casing")) {
     map.addLayer({
-      id: "proximiio-routing-line-casing",
+      id: "mall-routing-line-casing",
       type: "line",
       source: "route",
       layout: {
@@ -117,9 +80,9 @@ export function setRouteData(
     });
   }
 
-  if (!map.getLayer("proximiio-routing-line-remaining")) {
+  if (!map.getLayer("mall-routing-line-remaining")) {
     map.addLayer({
-      id: "proximiio-routing-line-remaining",
+      id: "mall-routing-line-remaining",
       type: "line",
       source: "route",
       layout: {
@@ -136,8 +99,8 @@ export function setRouteData(
 
   // Keep the path above indoor fills / icons
   try {
-    map.moveLayer("proximiio-routing-line-casing");
-    map.moveLayer("proximiio-routing-line-remaining");
+    map.moveLayer("mall-routing-line-casing");
+    map.moveLayer("mall-routing-line-remaining");
   } catch {
     // ignore if style momentarily unavailable
   }
