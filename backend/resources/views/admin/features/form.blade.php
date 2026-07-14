@@ -62,13 +62,6 @@
         </div>
         <label>Title</label>
         <input name="title" value="{{ old('title', $feature->title) }}">
-        <label>Amenity</label>
-        <select name="amenity_id">
-            <option value="">—</option>
-            @foreach($amenities as $a)
-                <option value="{{ $a->id }}" @selected(old('amenity_id', $feature->amenity_id) == $a->id)>{{ $a->title }}</option>
-            @endforeach
-        </select>
         <div class="row">
             <div>
                 <label>Usecase</label>

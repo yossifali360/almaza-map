@@ -3,14 +3,13 @@ import { clearAdminToken } from '../config/auth'
 
 const links = [
   { to: '/', label: 'Dashboard', end: true },
-  { to: '/amenities', label: 'Amenities' },
   { to: '/floors', label: 'Floors' },
-  { to: '/groups', label: 'Groups' },
-  { to: '/stores', label: 'Stores' },
+  { to: '/categories', label: 'Categories' },
+  { to: '/subcategories', label: 'Subcategories' },
+  { to: '/shops', label: 'Shops' },
+  { to: '/facilities', label: 'Facilities' },
   { to: '/features', label: 'Features' },
   { to: '/studio', label: 'Map Studio' },
-  { to: '/import/geojson', label: 'GeoJSON Import' },
-  { to: '/import/dxf', label: 'DXF Import' },
 ]
 
 export function AdminLayout() {
@@ -28,8 +27,7 @@ export function AdminLayout() {
               to={l.to}
               end={l.end}
               className={({ isActive }) =>
-                `rounded-lg px-3 py-2 text-sm no-underline ${
-                  isActive ? 'bg-[var(--accent)]/15 text-[var(--accent)]' : 'text-[var(--text)] hover:bg-white/5'
+                `rounded-lg px-3 py-2 text-sm no-underline ${isActive ? 'bg-[var(--accent)]/15 text-[var(--accent)]' : 'text-[var(--text)] hover:bg-white/5'
                 }`
               }
             >

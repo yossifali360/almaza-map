@@ -52,18 +52,12 @@ class FeaturePlacementService
         if (($type === 'path-network' || $type === 'routing') && ! $class) {
             $class = 'path';
         }
-        if ($type === 'walkable' && ! $class) {
-            $class = 'walkable';
-        }
         if ($type === 'gate' && ! $class) {
             $class = 'gate';
         }
 
         $usecase = $data['usecase'] ?? null;
         if ($type === 'path-network' && ! $usecase) {
-            $usecase = 'routing';
-        }
-        if ($type === 'walkable' && ! $usecase) {
             $usecase = 'routing';
         }
         if ($type === 'gate' && ! $usecase) {

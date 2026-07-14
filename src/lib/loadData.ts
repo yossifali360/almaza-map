@@ -1,9 +1,9 @@
-import type { Amenity, Floor, IndoorFeature, Place } from "./types";
+import type { Category, Floor, IndoorFeature, Place } from "./types";
 
 export type AppData = {
   place: Place;
   floors: Floor[];
-  amenities: Amenity[];
+  categories: Category[];
   features: GeoJSON.FeatureCollection<
     GeoJSON.Geometry,
     IndoorFeature["properties"]
@@ -19,10 +19,10 @@ async function fetchJson<T>(url: string): Promise<T> {
 }
 
 export async function loadAppData(): Promise<AppData> {
-  const [places, floors, amenities, features] = await Promise.all([
+  const [places, floors, categories, features] = await Promise.all([
     fetchJson<Place[]>(`${API}/places`),
     fetchJson<Floor[]>(`${API}/floors`),
-    fetchJson<Amenity[]>(`${API}/amenities`),
+    fetchJson<Category[]>(`${API}/categories`),
     fetchJson<GeoJSON.FeatureCollection>(`${API}/features`),
   ]);
 
@@ -32,11 +32,7 @@ export async function loadAppData(): Promise<AppData> {
   return {
     place,
     floors: [...floors].sort((a, b) => b.level - a.level),
-    amenities,
+    categories,
     features: features as AppData["features"],
   };
-}
-
-export function amenityFileName(amenityId: string): string {
-  return `${API}/amenities/${encodeURIComponent(amenityId)}/icon`;
 }

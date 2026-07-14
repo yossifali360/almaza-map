@@ -16,13 +16,10 @@ export function DashboardPage() {
   if (error) return <p className="text-[var(--danger)]">Failed to load dashboard</p>
 
   const cards = [
-    ['Places', data?.places],
     ['Floors', data?.floors],
-    ['Amenities', data?.amenities],
-    ['Groups', data?.groups],
-    ['Stores', data?.stores],
+    ['Shops', data?.stores],
+    ['Facilities', data?.facilities],
     ['Features', data?.features],
-    ['DXF imports', data?.imports],
   ] as const
 
   return (

@@ -22,7 +22,6 @@ class FeatureResource extends JsonResource
             'store_id' => $this->store_id,
             'title' => $this->title,
             'title_i18n' => $this->title_i18n,
-            'amenity_id' => $this->amenity_id,
             'usecase' => $this->usecase,
             'visibility' => $this->visibility,
             'placement_status' => $this->placement_status,

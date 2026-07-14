@@ -1,8 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { GeoJSONSource, Map, MapMouseEvent } from "maplibre-gl";
 import type { AppData } from "../lib/loadData";
-import type { Amenity, IndoorFeature } from "../lib/types";
-import { amenityFileName } from "../lib/loadData";
+import type { IndoorFeature } from "../lib/types";
 import { buildAlmazaStyle } from "../lib/almazaStyle";
 import {
   applyFloorLevel,
@@ -12,6 +11,7 @@ import {
 } from "../lib/style";
 import { getFeatureCenter } from "../lib/filterFeatures";
 import { syncVisitorStoreLogos } from "../lib/featureLogos";
+import { syncVisitorFacilityMarkers } from "../lib/facilityMarkers";
 import { EMPTY_FEATURE_COLLECTION, mapShowFeatures } from "../lib/mapEnv";
 import { buildLevelChangerSteps } from "../lib/levelChangerMesh";
 
@@ -49,26 +49,6 @@ type Props = {
   onSelectFeature: (feature: IndoorFeature) => void;
   onMapReady: (map: Map) => void;
 };
-
-async function loadAmenityImages(map: Map, amenities: Amenity[]) {
-  await Promise.all(
-    amenities.map(
-      (a) =>
-        new Promise<void>((resolve) => {
-          if (map.hasImage(a.id)) {
-            resolve();
-            return;
-          }
-          map.loadImage(amenityFileName(a.id), (err, image) => {
-            if (!err && image && !map.hasImage(a.id)) {
-              map.addImage(a.id, image, { sdf: false });
-            }
-            resolve();
-          });
-        })
-    )
-  );
-}
 
 function parseJson<T>(value: unknown, fallback: T): T {
   if (typeof value !== "string") return (value as T) ?? fallback;
@@ -156,9 +136,13 @@ export function MapView({
           levelRef.current
         );
 
-        await loadAmenityImages(map, data.amenities);
         if (mapShowFeatures()) {
           await syncVisitorStoreLogos(
+            map,
+            data.features.features as GeoJSON.Feature[],
+            levelRef.current
+          );
+          syncVisitorFacilityMarkers(
             map,
             data.features.features as GeoJSON.Feature[],
             levelRef.current
@@ -196,6 +180,7 @@ export function MapView({
       "mall-pois-labels",
       "mall-levelchangers",
       "mall-escalator-stairs-base",
+      "mall-elevator",
       "mall-parking_bays0",
     ];
 
@@ -205,6 +190,8 @@ export function MapView({
       if (!feats.length) return;
       const raw = feats[0];
       const props = raw.properties || {};
+      // Dead zones are visual/routing blockers only — not selectable
+      if (String(props.type || "") === "dead-zone") return;
 
       const feature: IndoorFeature = {
         type: "Feature",
@@ -214,7 +201,6 @@ export function MapView({
           id: props.id != null ? String(props.id) : undefined,
           type: props.type != null ? String(props.type) : undefined,
           title: props.title != null ? String(props.title) : undefined,
-          amenity: props.amenity != null ? String(props.amenity) : undefined,
           level: props.level != null ? Number(props.level) : undefined,
           title_i18n: parseJson<{ en?: string; ar?: string } | undefined>(
             props.title_i18n,
@@ -259,6 +245,11 @@ export function MapView({
     );
     if (mapShowFeatures()) {
       void syncVisitorStoreLogos(
+        map,
+        data.features.features as GeoJSON.Feature[],
+        level
+      );
+      syncVisitorFacilityMarkers(
         map,
         data.features.features as GeoJSON.Feature[],
         level

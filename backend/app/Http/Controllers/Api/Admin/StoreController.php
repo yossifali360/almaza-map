@@ -20,7 +20,7 @@ class StoreController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $items = Store::query()
-            ->with(['group', 'amenity'])
+            ->with(['subcategory.category'])
             ->orderBy('name')
             ->paginate((int) $request->input('per_page', 40));
 
@@ -30,7 +30,7 @@ class StoreController extends Controller
     public function options(): AnonymousResourceCollection
     {
         return StoreResource::collection(
-            Store::query()->with('group')->orderBy('name')->get()
+            Store::query()->with(['subcategory.category'])->orderBy('name')->get()
         );
     }
 
@@ -46,7 +46,7 @@ class StoreController extends Controller
 
     public function show(Store $store): StoreResource
     {
-        return new StoreResource($store->load(['group', 'amenity']));
+        return new StoreResource($store->load(['subcategory.category']));
     }
 
     public function update(StoreRequest $request, Store $store): StoreResource

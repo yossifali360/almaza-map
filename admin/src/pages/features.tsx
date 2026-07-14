@@ -27,7 +27,7 @@ type Feature = {
   geometry?: unknown
 }
 type Floor = { id: string; name: string; level: number }
-type Store = { id: string; name: string; group?: { name?: string } }
+type Store = { id: string; name: string }
 
 function rowsOf<T>(data: unknown): T[] {
   if (!data) return []
@@ -145,7 +145,7 @@ export function FeatureFormPage() {
       <div className="field">
         <label>Type</label>
         <select value={type} onChange={(e) => setType(e.target.value)}>
-          {(meta?.types || ['shop', 'poi', 'path-network', 'walkable']).map((t) => (
+          {(meta?.types || ['shop', 'poi', 'path-network']).map((t) => (
             <option key={t} value={t}>
               {t}
             </option>
@@ -177,7 +177,6 @@ export function FeatureFormPage() {
           <option value="">—</option>
           {(stores || []).map((s) => (
             <option key={s.id} value={s.id}>
-              {s.group?.name ? `${s.group.name} — ` : ''}
               {s.name}
             </option>
           ))}

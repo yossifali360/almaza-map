@@ -1,5 +1,6 @@
 import { featureTitle } from "../lib/filterFeatures";
 import type { IndoorFeature } from "../lib/types";
+import type { LevelChangerKind } from "../lib/routing";
 import type { WalkStatus } from "../lib/walkAnimation";
 
 type Props = {
@@ -11,6 +12,9 @@ type Props = {
   hasRoute: boolean;
   walkStatus: WalkStatus;
   walkProgress: number;
+  availableChangers: LevelChangerKind[];
+  preferredChanger: LevelChangerKind | null;
+  onPreferredChanger: (kind: LevelChangerKind) => void;
   onSelectSlot: (slot: "from" | "to") => void;
   onClearSlot: (slot: "from" | "to") => void;
   onSwap: () => void;
@@ -29,6 +33,12 @@ function slotLabel(f: IndoorFeature | null, empty: string): string {
   return `${label}${level != null && Number.isFinite(Number(level)) ? ` (L${level})` : ""}`;
 }
 
+const CHANGER_LABELS: Record<LevelChangerKind, string> = {
+  elevator: "Elevator",
+  escalator: "Escalator",
+  stairs: "Stairs",
+};
+
 export function DirectionsPanel({
   from,
   to,
@@ -38,6 +48,9 @@ export function DirectionsPanel({
   hasRoute,
   walkStatus,
   walkProgress,
+  availableChangers,
+  preferredChanger,
+  onPreferredChanger,
   onSelectSlot,
   onClearSlot,
   onSwap,
@@ -49,6 +62,12 @@ export function DirectionsPanel({
 }: Props) {
   const canRoute = Boolean(from && to);
   const playing = walkStatus === "playing";
+  const crossFloor =
+    from != null &&
+    to != null &&
+    Math.abs(Number(from.properties?.level ?? 0) - Number(to.properties?.level ?? 0)) >
+      0.01;
+  const showChangerPicker = crossFloor && availableChangers.length > 0;
 
   return (
     <div className="drawer directions-drawer">
@@ -134,6 +153,28 @@ export function DirectionsPanel({
             ) : null}
           </button>
         </div>
+
+        {showChangerPicker ? (
+          <div className="changer-picker">
+            <p className="changer-picker-label">Go via</p>
+            <div className="changer-picker-options" role="group" aria-label="Floor change method">
+              {availableChangers.map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={
+                    preferredChanger === kind
+                      ? "changer-option active"
+                      : "changer-option"
+                  }
+                  onClick={() => onPreferredChanger(kind)}
+                >
+                  {CHANGER_LABELS[kind]}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         <button
           type="button"

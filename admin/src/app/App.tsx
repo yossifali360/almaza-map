@@ -2,22 +2,21 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { RequireAuth } from '../components/RequireAuth'
 import { AdminLayout } from '../layouts/AdminLayout'
-import { AmenitiesListPage, AmenityFormPage } from '../pages/amenities'
+import { CategoriesListPage, CategoryFormPage } from '../pages/categories'
 import { DashboardPage } from '../pages/DashboardPage'
-import { DxfCommitPage, DxfImportListPage, DxfUploadPage } from '../pages/DxfImportPages'
+import { FacilitiesListPage, FacilityFormPage } from '../pages/facilities'
 import { FeatureFormPage, FeaturesListPage } from '../pages/features'
 import { FloorFormPage, FloorsListPage } from '../pages/floors'
-import { GeoJsonImportPage } from '../pages/GeoJsonImportPage'
-import { GroupFormPage, GroupsListPage } from '../pages/groups'
 import { LoginPage } from '../pages/LoginPage'
-import { StoreFormPage, StoresListPage } from '../pages/stores'
+import { ShopFormPage, ShopsListPage } from '../pages/shops'
+import { SubcategoriesListPage, SubcategoryFormPage } from '../pages/subcategories'
 import { MapStudioPage } from '../modules/studio/MapStudioPage'
 
 const qc = new QueryClient()
 
-function DxfCommitRoute() {
+function StoreEditRedirect() {
   const { id } = useParams()
-  return <DxfCommitPage id={id!} />
+  return <Navigate to={`/shops/${id}/edit`} replace />
 }
 
 export function App() {
@@ -29,26 +28,28 @@ export function App() {
           <Route element={<RequireAuth />}>
             <Route element={<AdminLayout />}>
               <Route index element={<DashboardPage />} />
-              <Route path="amenities" element={<AmenitiesListPage />} />
-              <Route path="amenities/new" element={<AmenityFormPage />} />
-              <Route path="amenities/:id/edit" element={<AmenityFormPage />} />
+              <Route path="facilities" element={<FacilitiesListPage />} />
+              <Route path="facilities/new" element={<FacilityFormPage />} />
+              <Route path="facilities/:id/edit" element={<FacilityFormPage />} />
               <Route path="floors" element={<FloorsListPage />} />
               <Route path="floors/new" element={<FloorFormPage />} />
               <Route path="floors/:id/edit" element={<FloorFormPage />} />
-              <Route path="groups" element={<GroupsListPage />} />
-              <Route path="groups/new" element={<GroupFormPage />} />
-              <Route path="groups/:id/edit" element={<GroupFormPage />} />
-              <Route path="stores" element={<StoresListPage />} />
-              <Route path="stores/new" element={<StoreFormPage />} />
-              <Route path="stores/:id/edit" element={<StoreFormPage />} />
+              <Route path="categories" element={<CategoriesListPage />} />
+              <Route path="categories/new" element={<CategoryFormPage />} />
+              <Route path="categories/:id/edit" element={<CategoryFormPage />} />
+              <Route path="subcategories" element={<SubcategoriesListPage />} />
+              <Route path="subcategories/new" element={<SubcategoryFormPage />} />
+              <Route path="subcategories/:id/edit" element={<SubcategoryFormPage />} />
+              <Route path="shops" element={<ShopsListPage />} />
+              <Route path="shops/new" element={<ShopFormPage />} />
+              <Route path="shops/:id/edit" element={<ShopFormPage />} />
+              <Route path="stores" element={<Navigate to="/shops" replace />} />
+              <Route path="stores/new" element={<Navigate to="/shops/new" replace />} />
+              <Route path="stores/:id/edit" element={<StoreEditRedirect />} />
               <Route path="features" element={<FeaturesListPage />} />
               <Route path="features/new" element={<FeatureFormPage />} />
               <Route path="features/:id/edit" element={<FeatureFormPage />} />
               <Route path="studio" element={<MapStudioPage />} />
-              <Route path="import/geojson" element={<GeoJsonImportPage />} />
-              <Route path="import/dxf" element={<DxfImportListPage />} />
-              <Route path="import/dxf/new" element={<DxfUploadPage />} />
-              <Route path="import/dxf/:id" element={<DxfCommitRoute />} />
             </Route>
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

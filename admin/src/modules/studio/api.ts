@@ -6,13 +6,13 @@ export type StudioContext = {
   stores: {
     id: string
     name: string
-    group_id?: string | null
-    group_name?: string | null
     color?: string | null
     logo_url?: string | null
-    is_elevator?: boolean
-    is_stairs?: boolean
-    is_escalator?: boolean
+  }[]
+  facilities: {
+    id: string
+    name: string
+    icon_url?: string | null
   }[]
 }
 
@@ -21,9 +21,16 @@ export async function fetchStudioContext() {
   return data
 }
 
-export async function fetchStudioFeatures(level: number) {
+export async function fetchStudioFeatures(opts: {
+  level?: number
+  floorId?: string
+}) {
   const { data } = await api.get('/api/v1/admin/studio/features', {
-    params: { level, placed_only: 1 },
+    params: {
+      ...(opts.floorId ? { floor_id: opts.floorId } : {}),
+      ...(opts.level != null && Number.isFinite(opts.level) ? { level: opts.level } : {}),
+      placed_only: 1,
+    },
   })
   return data as GeoJSON.FeatureCollection
 }

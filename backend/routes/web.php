@@ -12,10 +12,8 @@ Route::get('/', function () {
 Route::prefix('api/v1')->group(function () {
     Route::get('/places', [MapDataController::class, 'places']);
     Route::get('/floors', [MapDataController::class, 'floors']);
-    Route::get('/amenities', [MapDataController::class, 'amenities']);
+    Route::get('/categories', [MapDataController::class, 'categories']);
     Route::get('/features', [MapDataController::class, 'features']);
-    Route::get('/amenities/{id}/icon', [MapDataController::class, 'amenityIcon'])
-        ->where('id', '[^/]+');
 });
 
 // Legacy Blade admin → React SPA

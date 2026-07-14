@@ -23,7 +23,7 @@ class StoreService
         return Store::create([
             ...$data,
             'logo_path' => $logoPath,
-        ])->load(['group', 'amenity']);
+        ])->load(['subcategory.category']);
     }
 
     /** @param array<string, mixed> $data */
@@ -38,7 +38,7 @@ class StoreService
         unset($data['logo']);
         $store->update($data);
 
-        return $store->fresh(['group', 'amenity']) ?? $store;
+        return $store->fresh(['subcategory.category']) ?? $store;
     }
 
     public function delete(Store $store): void

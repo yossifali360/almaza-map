@@ -3,13 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Amenity;
+use App\Models\Category;
 use App\Models\Floor;
 use App\Models\MapFeature;
 use App\Models\Place;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\Storage;
-use Symfony\Component\HttpFoundation\Response;
 
 class MapDataController extends Controller
 {
@@ -27,18 +25,36 @@ class MapDataController extends Controller
         );
     }
 
-    public function amenities(): JsonResponse
+    public function categories(): JsonResponse
     {
-        return response()->json(
-            Amenity::query()->orderBy('title')->get()->map->toApiArray()->values()
-        );
+        $categories = Category::query()
+            ->with(['subcategories' => fn ($q) => $q->orderBy('sort_order')->orderBy('name')])
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Category $category) => [
+                'id' => $category->id,
+                'name' => $category->name,
+                'slug' => $category->slug,
+                'sort_order' => $category->sort_order,
+                'subcategories' => $category->subcategories->map(fn ($sub) => [
+                    'id' => $sub->id,
+                    'category_id' => $sub->category_id,
+                    'name' => $sub->name,
+                    'slug' => $sub->slug,
+                    'sort_order' => $sub->sort_order,
+                ])->values(),
+            ])
+            ->values();
+
+        return response()->json($categories);
     }
 
     public function features(): JsonResponse
     {
         $features = MapFeature::query()
             ->placed()
-            ->with('store.group')
+            ->with(['store.subcategory.category', 'facility'])
             ->orderBy('type')
             ->get()
             ->map->toGeoJsonFeature()
@@ -47,24 +63,6 @@ class MapDataController extends Controller
         return response()->json([
             'type' => 'FeatureCollection',
             'features' => $features,
-        ]);
-    }
-
-    public function amenityIcon(string $id): Response
-    {
-        $amenity = Amenity::find($id);
-        if (! $amenity || ! $amenity->icon_path) {
-            abort(404);
-        }
-
-        $disk = Storage::disk('public');
-        if (! $disk->exists($amenity->icon_path)) {
-            abort(404);
-        }
-
-        return response()->file($disk->path($amenity->icon_path), [
-            'Content-Type' => 'image/png',
-            'Cache-Control' => 'public, max-age=86400',
         ]);
     }
 }

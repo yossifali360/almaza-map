@@ -16,10 +16,10 @@ class Store extends Model
     protected $fillable = [
         'id',
         'group_id',
+        'subcategory_id',
         'name',
         'title_i18n',
         'logo_path',
-        'amenity_id',
     ];
 
     protected function casts(): array
@@ -43,13 +43,13 @@ class Store extends Model
         return $this->belongsTo(Group::class);
     }
 
+    public function subcategory(): BelongsTo
+    {
+        return $this->belongsTo(Subcategory::class);
+    }
+
     public function features(): HasMany
     {
         return $this->hasMany(MapFeature::class, 'store_id');
-    }
-
-    public function amenity(): BelongsTo
-    {
-        return $this->belongsTo(Amenity::class, 'amenity_id');
     }
 }

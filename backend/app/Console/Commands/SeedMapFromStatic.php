@@ -2,19 +2,17 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Amenity;
 use App\Models\Floor;
 use App\Models\MapFeature;
 use App\Models\Place;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 class SeedMapFromStatic extends Command
 {
     protected $signature = 'map:seed-from-static {--fresh : Wipe map tables before seeding}';
 
-    protected $description = 'Seed places, floors, amenities, and features from public/data static Almaza files';
+    protected $description = 'Seed places, floors, and features from public/data static Almaza files';
 
     public function handle(): int
     {
@@ -28,7 +26,6 @@ class SeedMapFromStatic extends Command
         if ($this->option('fresh')) {
             DB::table('dxf_imports')->delete();
             MapFeature::query()->delete();
-            Amenity::query()->delete();
             Floor::query()->delete();
             Place::query()->delete();
             $this->warn('Cleared existing map data');
@@ -65,29 +62,6 @@ class SeedMapFromStatic extends Command
         }
         $this->info('Floors: '.count($floors));
 
-        $amenities = $this->readJson($base.'/amenities.json');
-        $iconDir = $base.'/amenities';
-        foreach ($amenities as $a) {
-            $id = $a['id'];
-            $iconPath = null;
-            $fileName = str_replace(':', '_', $id).'.png';
-            $src = $iconDir.'/'.$fileName;
-            if (is_file($src)) {
-                $dest = 'amenities/'.$fileName;
-                Storage::disk('public')->put($dest, file_get_contents($src));
-                $iconPath = $dest;
-            }
-
-            Amenity::updateOrCreate(
-                ['id' => $id],
-                [
-                    'title' => $a['title'],
-                    'icon_path' => $iconPath,
-                ]
-            );
-        }
-        $this->info('Amenities: '.count($amenities));
-
         $fc = $this->readJson($base.'/features.geojson');
         $features = $fc['features'] ?? [];
         $bar = $this->output->createProgressBar(count($features));
@@ -102,7 +76,7 @@ class SeedMapFromStatic extends Command
 
             $known = [
                 'id', 'type', 'class', 'level', 'floor_id', 'title', 'title_i18n',
-                'amenity', 'usecase', 'visibility', 'metadata',
+                'usecase', 'visibility', 'metadata',
             ];
             $extra = array_diff_key($props, array_flip($known));
 
@@ -115,7 +89,6 @@ class SeedMapFromStatic extends Command
                     'floor_id' => $props['floor_id'] ?? null,
                     'title' => $props['title'] ?? null,
                     'title_i18n' => $props['title_i18n'] ?? null,
-                    'amenity_id' => $props['amenity'] ?? null,
                     'usecase' => $props['usecase'] ?? null,
                     'visibility' => $props['visibility'] ?? null,
                     'placement_status' => 'placed',

@@ -63,11 +63,22 @@ export function setRouteData(
     map.addSource("route", { type: "geojson", data: empty });
   }
 
+  const levelFilter: FilterSpecification = [
+    "==",
+    ["to-number", ["get", "level"]],
+    0,
+  ];
+
   if (!map.getLayer("mall-routing-line-casing")) {
     map.addLayer({
       id: "mall-routing-line-casing",
       type: "line",
       source: "route",
+      filter: [
+        "all",
+        ["==", ["geometry-type"], "LineString"],
+        levelFilter,
+      ],
       layout: {
         "line-cap": "round",
         "line-join": "round",
@@ -85,6 +96,11 @@ export function setRouteData(
       id: "mall-routing-line-remaining",
       type: "line",
       source: "route",
+      filter: [
+        "all",
+        ["==", ["geometry-type"], "LineString"],
+        levelFilter,
+      ],
       layout: {
         "line-cap": "round",
         "line-join": "round",
@@ -97,16 +113,52 @@ export function setRouteData(
     });
   }
 
+  if (!map.getLayer("mall-routing-changer")) {
+    map.addLayer({
+      id: "mall-routing-changer",
+      type: "circle",
+      source: "route",
+      filter: [
+        "all",
+        ["==", ["geometry-type"], "Point"],
+        ["==", ["get", "type"], "route-changer"],
+        levelFilter,
+      ],
+      paint: {
+        "circle-radius": 10,
+        "circle-color": "#fbb03b",
+        "circle-stroke-width": 3,
+        "circle-stroke-color": "#ffffff",
+      },
+    });
+  }
+
   // Keep the path above indoor fills / icons
   try {
     map.moveLayer("mall-routing-line-casing");
     map.moveLayer("mall-routing-line-remaining");
+    if (map.getLayer("mall-routing-changer")) map.moveLayer("mall-routing-changer");
   } catch {
     // ignore if style momentarily unavailable
   }
 
   const src = map.getSource("route") as GeoJSONSource;
   src.setData(data || empty);
+}
+
+let highlightedFeatureId: string | null = null
+
+function clearSelectedFeatureState(map: MapLibreMap): void {
+  if (!highlightedFeatureId) return
+  try {
+    map.setFeatureState(
+      { source: "main", id: highlightedFeatureId },
+      { selected: false }
+    )
+  } catch {
+    /* source/id may be gone after style reload */
+  }
+  highlightedFeatureId = null
 }
 
 export function setHighlight(
@@ -116,19 +168,13 @@ export function setHighlight(
   const empty: GeoJSON.FeatureCollection = {
     type: "FeatureCollection",
     features: [],
-  };
+  }
   if (!map.getSource("highlight")) {
-    map.addSource("highlight", { type: "geojson", data: empty });
-    map.addLayer({
-      id: "highlight-fill",
-      type: "fill-extrusion",
-      source: "highlight",
-      paint: {
-        "fill-extrusion-color": "#FF8A00",
-        "fill-extrusion-height": 4,
-        "fill-extrusion-opacity": 0.9,
-      },
-    });
+    map.addSource("highlight", { type: "geojson", data: empty })
+  }
+
+  // Point POIs still use a circle marker (no extrusion to raise).
+  if (!map.getLayer("highlight-point")) {
     map.addLayer({
       id: "highlight-point",
       type: "circle",
@@ -140,12 +186,45 @@ export function setHighlight(
         "circle-stroke-width": 3,
         "circle-stroke-color": "#fff",
       },
-    });
+    })
   }
-  const src = map.getSource("highlight") as GeoJSONSource;
-  src.setData(
-    feature ? { type: "FeatureCollection", features: [feature] } : empty
-  );
+
+  // Drop the old overlapping extrusion layer if a prior build added it.
+  if (map.getLayer("highlight-fill")) {
+    try {
+      map.removeLayer("highlight-fill")
+    } catch {
+      /* ignore */
+    }
+  }
+
+  clearSelectedFeatureState(map)
+
+  const src = map.getSource("highlight") as GeoJSONSource
+  if (!feature) {
+    src.setData(empty)
+    return
+  }
+
+  const id = feature.properties?.id != null ? String(feature.properties.id) : ""
+  const g = feature.geometry
+  const isPolygon =
+    g?.type === "Polygon" || g?.type === "MultiPolygon"
+
+  if (isPolygon && id) {
+    // Raise + recolor the real unit via feature-state (no second extrusion → no z-fight)
+    try {
+      map.setFeatureState({ source: "main", id }, { selected: true })
+      highlightedFeatureId = id
+    } catch {
+      /* fall through to empty highlight source */
+    }
+    src.setData(empty)
+    return
+  }
+
+  // Points / non-promoted features: keep circle highlight
+  src.setData({ type: "FeatureCollection", features: [feature] })
 }
 
 export function setEndpoints(

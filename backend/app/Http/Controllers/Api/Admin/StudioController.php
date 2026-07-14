@@ -19,10 +19,30 @@ class StudioController extends Controller
 
     public function features(Request $request): JsonResponse
     {
-        $q = MapFeature::query()->with('store.group')->orderByDesc('updated_at');
-        if ($request->filled('level')) {
+        $q = MapFeature::query()->with(['store', 'facility'])->orderByDesc('updated_at');
+
+        if ($request->filled('floor_id')) {
+            $floorId = (string) $request->input('floor_id');
+            $floor = \App\Models\Floor::query()->find($floorId);
+            $level = $floor !== null ? (float) $floor->level : null;
+
+            $q->where(function ($inner) use ($floorId, $level) {
+                $inner->where('floor_id', $floorId);
+                // Legacy rows keyed only by numeric level (no floor_id)
+                if ($level !== null) {
+                    $inner->orWhere(function ($orphans) use ($level) {
+                        $orphans
+                            ->where(function ($nullFloor) {
+                                $nullFloor->whereNull('floor_id')->orWhere('floor_id', '');
+                            })
+                            ->where('level', $level);
+                    });
+                }
+            });
+        } elseif ($request->filled('level')) {
             $q->where('level', (float) $request->input('level'));
         }
+
         if ($request->boolean('placed_only')) {
             $q->placed();
         }
@@ -99,7 +119,8 @@ class StudioController extends Controller
     {
         $place = \App\Models\Place::query()->first();
         $floors = \App\Models\Floor::orderByDesc('level')->get();
-        $stores = \App\Models\Store::with('group')->orderBy('name')->get();
+        $stores = \App\Models\Store::query()->orderBy('name')->get();
+        $facilities = \App\Models\Facility::query()->orderBy('sort_order')->orderBy('name')->get();
 
         return response()->json([
             'place' => $place ? [
@@ -117,13 +138,13 @@ class StudioController extends Controller
             'stores' => $stores->map(fn ($s) => [
                 'id' => $s->id,
                 'name' => $s->name,
-                'group_id' => $s->group_id,
-                'group_name' => $s->group?->name,
-                'color' => $s->group?->color ?: '#00C1D5',
+                'color' => '#00C1D5',
                 'logo_url' => $s->logo_path ? '/storage/'.$s->logo_path : null,
-                'is_elevator' => (bool) $s->group?->is_elevator,
-                'is_stairs' => (bool) $s->group?->is_stairs,
-                'is_escalator' => (bool) $s->group?->is_escalator,
+            ])->values(),
+            'facilities' => $facilities->map(fn ($f) => [
+                'id' => $f->id,
+                'name' => $f->name,
+                'icon_url' => $f->icon_path ? '/storage/'.$f->icon_path : null,
             ])->values(),
         ]);
     }

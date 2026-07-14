@@ -1,9 +1,36 @@
 import type {
+  DataDrivenPropertyValueSpecification,
+  ExpressionSpecification,
   FilterSpecification,
   LineLayerSpecification,
   StyleSpecification,
 } from "maplibre-gl";
 import { mapShowCorridors, mapShowGates } from "./mapEnv";
+
+const SELECTED_COLOR = "#FF8A00";
+const SELECTED_BOOST_M = 2.4;
+
+function selectedHeight(
+  base: number
+): DataDrivenPropertyValueSpecification<number> {
+  return [
+    "case",
+    ["boolean", ["feature-state", "selected"], false],
+    base + SELECTED_BOOST_M,
+    base,
+  ];
+}
+
+function selectedColor(
+  fallback: string
+): DataDrivenPropertyValueSpecification<string> {
+  return [
+    "case",
+    ["boolean", ["feature-state", "selected"], false],
+    SELECTED_COLOR,
+    ["coalesce", ["get", "color"], fallback],
+  ] as ExpressionSpecification;
+}
 
 const PATH_CORRIDOR_FILTER: FilterSpecification = [
   "all",
@@ -62,6 +89,7 @@ export function buildAlmazaStyle(
       main: {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
+        promoteId: "id",
       },
       "level-changer-steps": {
         type: "geojson",
@@ -98,19 +126,70 @@ export function buildAlmazaStyle(
           "fill-opacity": 0.95,
         },
       },
+      // Dead zones as short extrusions under units so shops/facilities occlude them in 3D
       {
-        id: "mall-walkable",
-        type: "fill",
+        id: "mall-dead-zone",
+        type: "fill-extrusion",
         source: "main",
+        minzoom: 15,
         filter: [
           "all",
-          ["==", ["get", "type"], "walkable"],
+          ["==", ["get", "type"], "dead-zone"],
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-color": "#67e8f9",
-          "fill-opacity": 0.18,
-          "fill-outline-color": "#22d3ee",
+          "fill-extrusion-color": "#0A0A0A",
+          "fill-extrusion-height": 0.12,
+          "fill-extrusion-base": 0,
+          "fill-extrusion-opacity": 1,
+        },
+      },
+      {
+        id: "mall-dead-zone-border",
+        type: "line",
+        source: "main",
+        minzoom: 15,
+        filter: [
+          "all",
+          ["==", ["get", "type"], "dead-zone"],
+          ["==", ["to-number", ["get", "level"]], 0],
+        ],
+        paint: {
+          "line-color": "#71717A",
+          "line-width": 2,
+          "line-opacity": 1,
+        },
+      },
+      {
+        id: "mall-dead-zone-label",
+        type: "symbol",
+        source: "main",
+        minzoom: 16,
+        filter: [
+          "all",
+          ["==", ["get", "type"], "dead-zone"],
+          ["==", ["to-number", ["get", "level"]], 0],
+          ["has", "title"],
+        ],
+        layout: {
+          "text-field": ["get", "title"],
+          "text-size": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            16,
+            11,
+            20,
+            15,
+          ],
+          "text-font": ["Noto Sans Bold"],
+          "text-max-width": 10,
+          "text-allow-overlap": false,
+        },
+        paint: {
+          "text-color": "#A1A1AA",
+          "text-halo-color": "#09090B",
+          "text-halo-width": 1.4,
         },
       },
       {
@@ -124,8 +203,8 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": ["coalesce", ["get", "color"], "#00C1D5"],
-          "fill-extrusion-height": 3,
+          "fill-extrusion-color": selectedColor("#00C1D5"),
+          "fill-extrusion-height": selectedHeight(3),
           "fill-extrusion-opacity": 1,
         },
       },
@@ -140,8 +219,8 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": ["coalesce", ["get", "color"], "#00C1D5"],
-          "fill-extrusion-height": 2.5,
+          "fill-extrusion-color": selectedColor("#00C1D5"),
+          "fill-extrusion-height": selectedHeight(2.5),
           "fill-extrusion-opacity": 1,
         },
       },
@@ -156,8 +235,8 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": ["coalesce", ["get", "color"], "#FF8A3D"],
-                                              "fill-extrusion-height": 3,
+          "fill-extrusion-color": selectedColor("#FF8A3D"),
+          "fill-extrusion-height": selectedHeight(3),
           "fill-extrusion-opacity": 1,
         },
       },
@@ -178,8 +257,8 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": ["coalesce", ["get", "color"], "#A78BFA"],
-          "fill-extrusion-height": 4,
+          "fill-extrusion-color": selectedColor("#A78BFA"),
+          "fill-extrusion-height": selectedHeight(4),
           "fill-extrusion-opacity": 1,
         },
       },
@@ -194,8 +273,8 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": ["coalesce", ["get", "color"], "#00A8B8"],
-          "fill-extrusion-height": 4,
+          "fill-extrusion-color": selectedColor("#00A8B8"),
+          "fill-extrusion-height": selectedHeight(4),
           "fill-extrusion-opacity": 1,
         },
       },
@@ -210,8 +289,8 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": ["coalesce", ["get", "color"], "#94A3B8"],
-          "fill-extrusion-height": 2.5,
+          "fill-extrusion-color": selectedColor("#94A3B8"),
+          "fill-extrusion-height": selectedHeight(2.5),
           "fill-extrusion-opacity": 1,
         },
       },
@@ -225,8 +304,13 @@ export function buildAlmazaStyle(
           ["==", ["to-number", ["get", "level"]], 0],
         ],
         paint: {
-          "fill-extrusion-color": "#64748B",
-          "fill-extrusion-height": 2.4,
+          "fill-extrusion-color": [
+            "case",
+            ["boolean", ["feature-state", "selected"], false],
+            SELECTED_COLOR,
+            "#64748B",
+          ],
+          "fill-extrusion-height": selectedHeight(2.4),
           "fill-extrusion-base": 0,
           "fill-extrusion-opacity": 1,
         },
@@ -404,6 +488,11 @@ export function buildAlmazaStyle(
         id: "mall-routing-line-casing",
         type: "line",
         source: "route",
+        filter: [
+          "all",
+          ["==", ["geometry-type"], "LineString"],
+          ["==", ["to-number", ["get", "level"]], 0],
+        ] as FilterSpecification,
         layout: {
           "line-cap": "round",
           "line-join": "round",
@@ -419,6 +508,11 @@ export function buildAlmazaStyle(
         id: "mall-routing-line-remaining",
         type: "line",
         source: "route",
+        filter: [
+          "all",
+          ["==", ["geometry-type"], "LineString"],
+          ["==", ["to-number", ["get", "level"]], 0],
+        ] as FilterSpecification,
         layout: {
           "line-cap": "round",
           "line-join": "round",
@@ -428,6 +522,23 @@ export function buildAlmazaStyle(
           "line-color": "#00C1D5",
           "line-width": 7,
           "line-opacity": 1,
+        },
+      },
+      {
+        id: "mall-routing-changer",
+        type: "circle",
+        source: "route",
+        filter: [
+          "all",
+          ["==", ["geometry-type"], "Point"],
+          ["==", ["get", "type"], "route-changer"],
+          ["==", ["to-number", ["get", "level"]], 0],
+        ] as FilterSpecification,
+        paint: {
+          "circle-radius": 10,
+          "circle-color": "#fbb03b",
+          "circle-stroke-width": 3,
+          "circle-stroke-color": "#ffffff",
         },
       },
     ],

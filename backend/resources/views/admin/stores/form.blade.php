@@ -15,13 +15,6 @@
         </select>
         <label>Name</label>
         <input name="name" required value="{{ old('name', $store->name) }}">
-        <label>Amenity (optional category)</label>
-        <select name="amenity_id">
-            <option value="">—</option>
-            @foreach($amenities as $a)
-                <option value="{{ $a->id }}" @selected(old('amenity_id', $store->amenity_id) == $a->id)>{{ $a->title }}</option>
-            @endforeach
-        </select>
         <label>Title i18n JSON</label>
         <textarea name="title_i18n_json">{{ old('title_i18n_json', $store->title_i18n ? json_encode($store->title_i18n, JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE) : '') }}</textarea>
         <label>Logo</label>

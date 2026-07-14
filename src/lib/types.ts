@@ -15,9 +15,20 @@ export type Floor = {
   metadata?: { title_ar?: string } | null;
 };
 
-export type Amenity = {
+export type Subcategory = {
   id: string;
-  title: string;
+  category_id: string;
+  name: string;
+  slug?: string;
+  sort_order?: number;
+};
+
+export type Category = {
+  id: string;
+  name: string;
+  slug?: string;
+  sort_order?: number;
+  subcategories: Subcategory[];
 };
 
 export type FeatureProps = {
@@ -27,8 +38,16 @@ export type FeatureProps = {
   level?: number;
   title?: string;
   title_i18n?: { en?: string; ar?: string };
-  amenity?: string;
   floor_id?: string;
+  store_id?: string;
+  store_name?: string;
+  facility_id?: string;
+  facility_name?: string;
+  facility_icon_url?: string;
+  subcategory_id?: string;
+  category_id?: string;
+  subcategory_name?: string;
+  category_name?: string;
   usecase?: string;
   visibility?: string;
   metadata?: Record<string, unknown>;
@@ -39,9 +58,7 @@ export type IndoorFeature = GeoJSON.Feature<GeoJSON.Geometry, FeatureProps>;
 
 export type PanelMode =
   | "none"
-  | "categories"
   | "search"
   | "poi"
-  | "findcar"
   | "more"
   | "directions";

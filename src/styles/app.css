@@ -41,7 +41,7 @@ input {
 }
 
 .maplibregl-ctrl-bottom-right {
-  bottom: 96px;
+  bottom: 24px;
   right: 12px;
 }
 
@@ -80,9 +80,273 @@ input {
   pointer-events: auto;
 }
 
-.overlay.bottom {
+.side-menu {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  bottom: 12px;
+  z-index: 7;
+  width: min(300px, calc(100vw - 24px));
+  background: #fff;
+  border-radius: 0 22px 22px 0;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.side-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 16px 8px;
+  padding: 10px 14px;
+  border: 1.5px solid #9edceb;
+  border-radius: 999px;
+  background: #fff;
+}
+
+.side-search input {
+  border: 0;
+  outline: 0;
+  flex: 1;
+  background: transparent;
+  font-size: 0.98rem;
+  min-width: 0;
+}
+
+.side-search-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--cyan);
+  flex: 0 0 auto;
+}
+
+.side-search-clear {
+  border: 0;
+  background: #eee;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.side-menu-body {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 8px 12px;
+}
+
+.side-cat-list,
+.side-sub-list,
+.side-shop-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.side-cat-row,
+.side-sub-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 10px;
+  cursor: pointer;
+  border-radius: 12px;
+  text-align: left;
+}
+
+.side-cat-row:hover,
+.side-sub-row:hover {
+  background: rgba(0, 193, 213, 0.08);
+}
+
+.side-cat-label {
+  flex: 1;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.side-cat-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.side-cat-icon.shop {
+  color: #00c1d5;
+  background: rgba(0, 193, 213, 0.12);
+}
+
+.side-cat-icon.dine {
+  color: #f97316;
+  background: rgba(249, 115, 22, 0.12);
+}
+
+.side-cat-icon.entertain {
+  color: #8b5cf6;
+  background: rgba(139, 92, 246, 0.12);
+}
+
+.side-cat-icon.facility {
+  color: #d4a017;
+  background: rgba(212, 160, 23, 0.14);
+}
+
+/* Circular facility badges on the visitor map */
+.facility-markers-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+}
+
+.facility-map-marker {
   position: absolute;
   left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #f5a623;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  will-change: transform;
+}
+
+.facility-map-marker--changer {
+  background: #3f3f46;
+  border-color: #ffffff;
+}
+
+.facility-map-marker img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.side-chevron {
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid #222;
+  border-bottom: 2px solid #222;
+  transform: rotate(45deg);
+  transition: transform 0.18s ease;
+  flex: 0 0 auto;
+  margin-right: 4px;
+}
+
+.side-chevron.up {
+  transform: rotate(-135deg);
+  margin-top: 4px;
+}
+
+.side-chevron.small {
+  width: 8px;
+  height: 8px;
+}
+
+.side-sub-list {
+  padding: 0 4px 8px 18px;
+}
+
+.side-sub-row {
+  padding: 10px 8px;
+  font-weight: 600;
+  color: #333;
+}
+
+.side-sub-row span:first-child {
+  flex: 1;
+}
+
+.side-shop-list {
+  padding: 0 4px 8px 8px;
+}
+
+.side-shop-list li button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 10px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.side-shop-list li button:hover {
+  background: rgba(0, 193, 213, 0.1);
+}
+
+.side-shop-list li button span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.side-empty {
+  padding: 10px 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.side-menu-footer {
+  border-top: 1px solid #eee;
+  padding: 10px 12px 12px;
+  display: grid;
+  gap: 6px;
+}
+
+.side-footer-btn {
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 8px;
+  border-radius: 12px;
+  cursor: pointer;
+  font-weight: 600;
+  color: #333;
+}
+
+.side-footer-btn:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.side-footer-btn .parking-icon {
+  width: 24px;
+  height: 24px;
+  font-size: 0.75rem;
+}
+
+.picking-banner.side-offset {
+  position: absolute;
+  top: 14px;
+  left: calc(min(300px, calc(100vw - 24px)) + 24px);
+  right: 14px;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.overlay.bottom {
+  position: absolute;
+  left: calc(min(300px, calc(100vw - 24px)) + 12px);
   right: 0;
   bottom: 0;
   z-index: 6;
@@ -159,7 +423,7 @@ input {
 .locate-btn {
   position: absolute;
   right: 14px;
-  bottom: 96px;
+  bottom: 24px;
   z-index: 5;
   width: 48px;
   height: 48px;
@@ -278,10 +542,10 @@ input {
 }
 
 .drawer {
-  margin: 0 12px 10px;
+  margin: 0 12px 14px;
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(8px);
-  border-radius: 22px 22px 18px 18px;
+  border-radius: 22px;
   box-shadow: var(--shadow);
   max-height: min(42vh, 380px);
   overflow: auto;
@@ -445,7 +709,7 @@ input {
   background: rgba(18, 22, 24, 0.92);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.45s ease;
+  transition: opacity 0.7s ease;
 }
 
 .floor-fade.visible {
@@ -548,6 +812,40 @@ input {
   box-shadow: var(--shadow);
 }
 
+.changer-picker {
+  display: grid;
+  gap: 8px;
+}
+
+.changer-picker-label {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.changer-picker-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.changer-option {
+  border: 1.5px solid #d8d8d8;
+  background: #fff;
+  color: #222;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.changer-option.active {
+  border-color: var(--cyan);
+  background: var(--cyan);
+  color: #fff;
+}
+
 .directions-body {
   padding: 0 16px 16px;
   display: grid;
@@ -640,17 +938,6 @@ input {
   font-size: 1rem;
 }
 
-.find-car {
-  display: grid;
-  gap: 10px;
-}
-
-.find-car input {
-  border: 1px solid #ddd;
-  border-radius: 12px;
-  padding: 12px;
-}
-
 .error-msg {
   color: #c0392b;
 }
@@ -662,22 +949,34 @@ input {
     width: min(420px, 40vw);
   }
 
-  .bottom-nav {
-    margin: 0 auto 18px;
-    width: min(420px, 40vw);
-  }
-
   .drawer {
-    margin: 0 auto 10px;
+    margin: 0 18px 18px auto;
     width: min(420px, 40vw);
   }
 
   .walk-hud {
-    margin: 0 auto 18px;
+    margin: 0 18px 18px auto;
     width: min(420px, 40vw);
   }
 
   .locate-btn {
-    bottom: 110px;
+    bottom: 28px;
+  }
+}
+
+@media (max-width: 720px) {
+  .side-menu {
+    width: min(280px, 78vw);
+    border-radius: 0 18px 18px 0;
+  }
+
+  .overlay.bottom {
+    left: 0;
+  }
+
+  .picking-banner.side-offset {
+    left: 14px;
+    top: auto;
+    bottom: 12px;
   }
 }

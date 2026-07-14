@@ -42,6 +42,8 @@ php artisan map:seed-from-static
 
 - **Runtime:** Laravel API `/api/v1/*` (seeded from `public/data` or authored in admin)
 - **Static seed source:** `public/data/places.json`, `floors.json`, `amenities.json`, `features.geojson`
+- **Backend API (responses / contract):** [docs/BACKEND-API.md](docs/BACKEND-API.md)
+- **Feature placement plan (lat/lng, draw, save):** [docs/FEATURE-PLACEMENT-PLAN.md](docs/FEATURE-PLACEMENT-PLAN.md)
 - **Authoring guide:** [docs/MAP-ADMIN-RUNBOOK.md](docs/MAP-ADMIN-RUNBOOK.md)
 - **Client data format (GeoJSON/CSV):** [docs/CLIENT-MAP-FORMAT.md](docs/CLIENT-MAP-FORMAT.md)
 - **Feature overview:** [docs/FEATURE-MALL-MAP.md](docs/FEATURE-MALL-MAP.md)

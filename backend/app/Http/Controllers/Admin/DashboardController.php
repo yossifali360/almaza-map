@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Amenity;
 use App\Models\DxfImport;
 use App\Models\Floor;
 use App\Models\MapFeature;
@@ -45,7 +44,6 @@ class DashboardController extends Controller
         return view('admin.dashboard', [
             'places' => Place::count(),
             'floors' => Floor::count(),
-            'amenities' => Amenity::count(),
             'features' => MapFeature::count(),
             'imports' => DxfImport::count(),
         ]);

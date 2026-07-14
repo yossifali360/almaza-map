@@ -15,7 +15,7 @@ class FeatureService
 
     public function paginate(Request $request): LengthAwarePaginator
     {
-        $q = MapFeature::query()->with('store.group')->orderByDesc('updated_at');
+        $q = MapFeature::query()->with(['store.group', 'facility'])->orderByDesc('updated_at');
 
         if ($request->filled('type')) {
             $q->where('type', $request->string('type'));
@@ -42,14 +42,14 @@ class FeatureService
         $payload = $this->placement->apply($data);
         $payload['id'] = $payload['id'] ?? (string) Str::uuid();
 
-        return MapFeature::create($payload)->load('store.group');
+        return MapFeature::create($payload)->load(['store.group', 'facility']);
     }
 
     /** @param array<string, mixed> $data */
     public function update(MapFeature $feature, array $data): MapFeature
     {
         // Preserve fields omitted from partial studio updates
-        foreach (['type', 'class', 'level', 'floor_id', 'store_id', 'title', 'title_i18n', 'amenity_id', 'usecase', 'visibility', 'x', 'y', 'geometry', 'cad_geometry', 'placement_status', 'properties_extra'] as $key) {
+        foreach (['type', 'class', 'level', 'floor_id', 'store_id', 'facility_id', 'title', 'title_i18n', 'usecase', 'visibility', 'x', 'y', 'geometry', 'cad_geometry', 'placement_status', 'properties_extra'] as $key) {
             if (! array_key_exists($key, $data)) {
                 $data[$key] = $feature->{$key};
             }
@@ -66,7 +66,7 @@ class FeatureService
         unset($payload['id']);
         $feature->update($payload);
 
-        return $feature->fresh(['store.group']) ?? $feature;
+        return $feature->fresh(['store.group', 'facility']) ?? $feature;
     }
 
     public function delete(MapFeature $feature): void
@@ -80,7 +80,8 @@ class FeatureService
         return [
             'shop', 'shop-booth', 'dining', 'dining-booth', 'entertainment',
             'anchor-shop', 'anchor-entertainment', 'facilities', 'elevator',
-            'escalator', 'stairs', 'poi', 'gate', 'floor', 'path-network', 'walkable',
+            'escalator', 'stairs', 'poi', 'gate', 'floor', 'path-network',
+            'dead-zone',
             'parking_bays0', 'parking_bays-1', 'parking_bays05', 'parking_bays15',
         ];
     }

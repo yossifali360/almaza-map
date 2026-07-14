@@ -1,8 +1,6 @@
-import type { CurveNode } from './geometry'
 import { deleteStudioFeature, saveStudioFeature } from './api'
 
 export type StudioHistorySnap = {
-  curveNodes: CurveNode[]
   draftFeatures: GeoJSON.Feature[]
   features: GeoJSON.Feature[]
 }
@@ -48,6 +46,7 @@ export async function reconcileFeatures(
       level: Number(p.level ?? 0),
       floor_id: (p.floor_id as string | null) ?? null,
       store_id: (p.store_id as string | null) ?? null,
+      facility_id: (p.facility_id as string | null) ?? null,
       title: (p.title as string | null) ?? null,
       x: p.x != null ? Number(p.x) : null,
       y: p.y != null ? Number(p.y) : null,

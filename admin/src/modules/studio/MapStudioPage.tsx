@@ -1,14 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import maplibregl, { Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   TerraDraw,
   TerraDrawPointMode,
   TerraDrawPolygonMode,
   TerraDrawLineStringMode,
   TerraDrawSelectMode,
-  TerraDrawFreehandMode,
   TerraDrawRenderMode,
 } from 'terra-draw'
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
@@ -19,40 +18,36 @@ import {
   saveStudioFeature,
   updateStudioFeature,
 } from './api'
-import type { CurveNode } from './geometry'
 import {
-  describeCurveNodes,
   featureIdOf,
+  findOverlappingAreaFeature,
   isGateHostFeature,
-  mirror,
   snapToRing,
-  tessellateNodes,
 } from './geometry'
 import {
   LogoEditControls,
   centerOf,
-  ensureLogoLayers,
   featureCentroid,
   featureRing,
   fitLogoToUnit,
+  installLogoStackKeeper,
   parseLogoCorners,
   raiseLogoLayers,
+  resolveLogoUrl,
   syncFeatureLogos,
   type LogoCorners,
   type LogoDraft,
+  type LogoStoreLookup,
 } from './logos'
+import { StudioLogosOverlay } from './StudioLogosOverlay'
 import { MapTraceOverlay } from './TraceOverlay'
 import { StudioHistory, reconcileFeatures, type StudioHistorySnap } from './studioHistory'
 import { buildLevelChangerSteps } from './levelChangerMesh'
 
-type Tool = 'select' | 'point' | 'polygon' | 'line' | 'freehand' | 'curve' | 'walk-curve' | 'gate'
-
-function isBezierTool(t: Tool): boolean {
-  return t === 'curve' || t === 'walk-curve'
-}
+type Tool = 'select' | 'point' | 'polygon' | 'line' | 'gate'
 
 function isStaticClickTool(t: Tool): boolean {
-  return t === 'select' || t === 'gate' || isBezierTool(t)
+  return t === 'select' || t === 'gate'
 }
 
 const emptyFc = (): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: [] })
@@ -61,29 +56,40 @@ export function MapStudioPage() {
   const mapRef = useRef<HTMLDivElement>(null)
   const mapObj = useRef<MapLibreMap | null>(null)
   const drawRef = useRef<TerraDraw | null>(null)
-  const curveNodes = useRef<CurveNode[]>([])
   /** Hold Space + drag to pan without leaving the draw tool. */
   const spacePanRef = useRef(false)
   const savingRef = useRef(false)
   const toolRef = useRef<Tool>('select')
   const selectedIdRef = useRef<string | null>(null)
-  const metaRef = useRef({ level: 0, floorId: '', storeId: '', title: '', type: 'shop' })
+  const metaRef = useRef({
+    level: 0,
+    floorId: '',
+    storeId: '',
+    facilityId: '',
+    title: '',
+    type: 'shop',
+  })
 
   const featuresRef = useRef<GeoJSON.Feature[]>([])
   const logoDraftRef = useRef<LogoDraft | null>(null)
   const historyRef = useRef(new StudioHistory())
+  /** Bumps on each floor load so a slow earlier request cannot overwrite a newer floor. */
+  const loadSeqRef = useRef(0)
+
+  const [logoFeatures, setLogoFeatures] = useState<GeoJSON.Feature[]>([])
+  function publishLogoFeatures(features: GeoJSON.Feature[]) {
+    featuresRef.current = features
+    setLogoFeatures(features)
+  }
   const [historyTick, setHistoryTick] = useState(0)
 
   const [tool, setTool] = useState<Tool>('select')
   const [level, setLevel] = useState(0)
   const [floorId, setFloorId] = useState('')
   const [storeId, setStoreId] = useState('')
+  const [facilityId, setFacilityId] = useState('')
   const [title, setTitle] = useState('')
   const [help, setHelp] = useState('Select a tool and draw on the map.')
-  const [metricsHtml, setMetricsHtml] = useState(
-    'Draw a curve to see length, angle, and straight vs curved tips.',
-  )
-  const [floatTip, setFloatTip] = useState<{ text: string; x: number; y: number } | null>(null)
   const [overlayFile, setOverlayFile] = useState<File | null>(null)
   const [overlayOpacity, setOverlayOpacity] = useState(55)
   const [adjustOverlay, setAdjustOverlay] = useState(false)
@@ -99,7 +105,7 @@ export function MapStudioPage() {
   const [pathLineCount, setPathLineCount] = useState(0)
 
   toolRef.current = tool
-  metaRef.current = { level, floorId, storeId, title, type: selectedType }
+  metaRef.current = { level, floorId, storeId, facilityId, title, type: selectedType }
   logoDraftRef.current = logoEditing ? logoDraft : null
 
   function captureHistorySnap(): StudioHistorySnap {
@@ -112,7 +118,6 @@ export function MapStudioPage() {
       } as GeoJSON.Feature
     })
     return {
-      curveNodes: JSON.parse(JSON.stringify(curveNodes.current)) as CurveNode[],
       draftFeatures: draft,
       features: JSON.parse(JSON.stringify(featuresRef.current)) as GeoJSON.Feature[],
     }
@@ -135,8 +140,6 @@ export function MapStudioPage() {
     savingRef.current = true
     try {
       const previous = featuresRef.current
-      curveNodes.current = JSON.parse(JSON.stringify(snap.curveNodes))
-      syncCurvePreview()
 
       draw.clear()
       if (snap.draftFeatures.length) {
@@ -150,7 +153,7 @@ export function MapStudioPage() {
       }
 
       await reconcileFeatures(previous, snap.features)
-      featuresRef.current = snap.features
+      publishLogoFeatures(snap.features)
       const normalized: GeoJSON.FeatureCollection = {
         type: 'FeatureCollection',
         features: snap.features.map((f) => {
@@ -162,9 +165,7 @@ export function MapStudioPage() {
       src?.setData(normalized)
       const stepsSrc = map.getSource('level-changer-steps') as maplibregl.GeoJSONSource | undefined
       stepsSrc?.setData(buildLevelChangerSteps(normalized.features))
-      ensureLogoLayers(map)
-      await syncFeatureLogos(map, featuresRef.current, logoDraftRef.current)
-      raiseExistingLayers(map)
+      await syncLogosNow(map, logoDraftRef.current)
     } finally {
       historyRef.current.applying = false
       savingRef.current = false
@@ -200,6 +201,7 @@ export function MapStudioPage() {
     for (const id of [
       'existing-fill',
       'existing-outline',
+      'existing-dead-zone-border',
       'existing-elevator',
       'existing-changer-base',
       'level-changer-steps-fill',
@@ -251,33 +253,29 @@ export function MapStudioPage() {
 
   const { data: ctx } = useQuery({ queryKey: ['studio-context'], queryFn: fetchStudioContext })
 
-  function typeFromStoreId(sid: string): string {
-    const store = ctx?.stores.find((s) => s.id === sid)
-    if (store?.is_elevator) return 'elevator'
-    if (store?.is_stairs) return 'stairs'
-    if (store?.is_escalator) return 'escalator'
-    // Fallback if group flags were not checked but the store/group is named for it
-    const label = `${store?.group_name || ''} ${store?.name || ''}`.toLowerCase()
-    if (label.includes('elevator')) return 'elevator'
-    if (label.includes('escalator')) return 'escalator'
-    if (label.includes('stair')) return 'stairs'
-    return 'shop'
+  const logoByStoreId: LogoStoreLookup = useMemo(
+    () => Object.fromEntries((ctx?.stores || []).map((s) => [s.id, resolveLogoUrl(s.logo_url)])),
+    [ctx?.stores],
+  )
+  const logoByFacilityId: LogoStoreLookup = useMemo(
+    () =>
+      Object.fromEntries(
+        (ctx?.facilities || []).map((f) => [f.id, resolveLogoUrl(f.icon_url)]),
+      ),
+    [ctx?.facilities],
+  )
+
+  function syncLogosNow(map: MapLibreMap, draft: LogoDraft | null = logoDraftRef.current) {
+    return syncFeatureLogos(map, featuresRef.current, draft, logoByStoreId)
   }
 
-  const selectedStore = storeId ? ctx?.stores.find((s) => s.id === storeId) : null
-  const changerFromStore = storeId ? typeFromStoreId(storeId) : 'shop'
-  const selectedLevelChanger =
-    changerFromStore === 'elevator'
-      ? 'Elevator'
-      : changerFromStore === 'stairs'
-        ? 'Stairs'
-        : changerFromStore === 'escalator'
-          ? 'Escalator'
-          : selectedType === 'elevator' ||
-              selectedType === 'stairs' ||
-              selectedType === 'escalator'
-            ? selectedType.charAt(0).toUpperCase() + selectedType.slice(1)
-            : null
+  function isLevelChangerType(t: string): boolean {
+    return t === 'elevator' || t === 'stairs' || t === 'escalator'
+  }
+
+  const selectedLevelChanger = isLevelChangerType(selectedType)
+    ? selectedType.charAt(0).toUpperCase() + selectedType.slice(1)
+    : null
 
   const isSelectedLevelChanger = Boolean(selectedLevelChanger)
 
@@ -286,8 +284,25 @@ export function MapStudioPage() {
     : null
   const selectedLogoUrl =
     (selectedFeature?.properties?.logo_url as string | undefined) ||
-    ctx?.stores.find((s) => s.id === (selectedFeature?.properties?.store_id || storeId))?.logo_url ||
+    (selectedFeature?.properties?.facility_icon_url as string | undefined) ||
+    ctx?.stores.find((s) => s.id === (selectedFeature?.properties?.store_id || storeId))
+      ?.logo_url ||
+    ctx?.facilities?.find((f) => f.id === (selectedFeature?.properties?.facility_id || facilityId))
+      ?.icon_url ||
     null
+
+  function featureImageUrl(f: GeoJSON.Feature): string | null {
+    const p = f.properties || {}
+    const sid = String(p.store_id ?? '')
+    const fid = String(p.facility_id ?? '')
+    return resolveLogoUrl(
+      (p.logo_url as string | undefined) ||
+        (p.facility_icon_url as string | undefined) ||
+        (sid ? logoByStoreId[sid] : null) ||
+        (fid ? logoByFacilityId[fid] : null) ||
+        null,
+    )
+  }
 
   function applySelection(id: string | null) {
     const map = mapObj.current
@@ -309,7 +324,7 @@ export function MapStudioPage() {
       setPairCode('')
       if (map) {
         try {
-          void syncFeatureLogos(map, featuresRef.current, null)
+          void syncLogosNow(map, null)
         } catch {
           /* ignore */
         }
@@ -331,6 +346,7 @@ export function MapStudioPage() {
     if (p.floor_id) setFloorId(String(p.floor_id))
     if (p.level != null && p.level !== '') setLevel(Number(p.level))
     setStoreId(p.store_id ? String(p.store_id) : '')
+    setFacilityId(p.facility_id ? String(p.facility_id) : '')
     setTitle(p.title ? String(p.title) : '')
     setSelectedType(p.type ? String(p.type) : 'shop')
     setPairCode(p.pair_code != null ? String(p.pair_code) : '')
@@ -343,6 +359,57 @@ export function MapStudioPage() {
       setLevel(base.level)
     }
   }, [ctx, floorId])
+
+  /**
+   * Reload map data whenever MapLibre is ready and the selected floor changes.
+   */
+  useEffect(() => {
+    const map = mapInstance
+    if (!map || !floorId) return
+
+    const fl = ctx?.floors.find((f) => f.id === floorId)
+    const lvl = fl != null ? Number(fl.level) : level
+
+    const run = () => {
+      if (selectedIdRef.current) applySelection(null)
+      void loadExisting(map, { floorId, level: lvl }, { history: 'reset' }).then(() => {
+        setHelp(
+          `Floor “${fl?.name || floorId}” — ${featuresRef.current.length} objects loaded.`,
+        )
+      })
+    }
+
+    if (map.isStyleLoaded()) {
+      run()
+      return
+    }
+
+    const onLoad = () => run()
+    map.once('load', onLoad)
+    // Style sometimes already idle without firing again — also try next frames
+    const t = window.setTimeout(() => {
+      if (map.isStyleLoaded()) run()
+    }, 100)
+    return () => {
+      map.off('load', onLoad)
+      window.clearTimeout(t)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapInstance, floorId])
+
+  // When catalog logos / facility icons become available, paint them for the current floor
+  useEffect(() => {
+    const map = mapObj.current
+    if (!map?.isStyleLoaded() || !featuresRef.current.length) return
+    if (!ctx?.stores?.length && !ctx?.facilities?.length) return
+    const enriched = featuresRef.current.map((f) => {
+      const url = featureImageUrl(f)
+      if (!url || !f.properties) return f
+      return { ...f, properties: { ...f.properties, logo_url: f.properties.logo_url || url } }
+    })
+    publishLogoFeatures(enriched)
+    void syncLogosNow(map, logoDraftRef.current).then(() => raiseLogoLayers(map))
+  }, [ctx?.stores, ctx?.facilities, logoByStoreId, logoByFacilityId])
 
   useEffect(() => {
     if (!studioFullscreen) return
@@ -373,6 +440,7 @@ export function MapStudioPage() {
     const container = mapRef.current
     let cancelled = false
     let map: MapLibreMap | null = null
+    let uninstallLogoKeeper: (() => void) | null = null
     const pendingTimers: number[] = []
 
     const boot = () => {
@@ -380,7 +448,6 @@ export function MapStudioPage() {
 
       map = new maplibregl.Map({
         container,
-        pitch: 40,
         maxPitch: 60,
         style: {
           version: 8,
@@ -392,8 +459,6 @@ export function MapStudioPage() {
             },
             existing: { type: 'geojson', data: emptyFc(), promoteId: 'id' },
             'level-changer-steps': { type: 'geojson', data: emptyFc() },
-            'curve-preview': { type: 'geojson', data: emptyFc() },
-            'curve-handles': { type: 'geojson', data: emptyFc() },
           },
           layers: [
             { id: 'bg', type: 'background', paint: { 'background-color': '#5a5a5a' } },
@@ -405,6 +470,7 @@ export function MapStudioPage() {
               filter: [
                 'all',
                 ['==', ['geometry-type'], 'Polygon'],
+                ['!=', ['get', 'type'], 'walkable'],
                 [
                   '!',
                   [
@@ -418,26 +484,47 @@ export function MapStudioPage() {
               ],
               paint: {
                 'fill-color': [
-                  'case',
-                  ['==', ['get', 'type'], 'walkable'],
-                  '#67e8f9',
+                  'match',
+                  ['get', 'type'],
+                  'dead-zone',
+                  '#0A0A0A',
                   ['coalesce', ['get', 'color'], '#00C1D5'],
                 ],
                 'fill-opacity': [
                   'case',
-                  ['==', ['get', 'type'], 'walkable'],
+                  ['boolean', ['feature-state', 'selected'], false],
+                  0.85,
                   [
-                    'case',
-                    ['boolean', ['feature-state', 'selected'], false],
-                    0.4,
-                    0.22,
-                  ],
-                  [
-                    'case',
-                    ['boolean', ['feature-state', 'selected'], false],
-                    0.8,
+                    'match',
+                    ['get', 'type'],
+                    'dead-zone',
+                    0.95,
                     0.45,
                   ],
+                ],
+              },
+            },
+            {
+              id: 'existing-dead-zone-border',
+              type: 'line',
+              source: 'existing',
+              filter: [
+                'all',
+                ['==', ['geometry-type'], 'Polygon'],
+                ['==', ['get', 'type'], 'dead-zone'],
+              ],
+              paint: {
+                'line-color': [
+                  'case',
+                  ['boolean', ['feature-state', 'selected'], false],
+                  '#ffffff',
+                  '#71717A',
+                ],
+                'line-width': [
+                  'case',
+                  ['boolean', ['feature-state', 'selected'], false],
+                  2.5,
+                  1.75,
                 ],
               },
             },
@@ -497,7 +584,12 @@ export function MapStudioPage() {
               id: 'existing-outline',
               type: 'line',
               source: 'existing',
-              filter: ['==', ['geometry-type'], 'Polygon'],
+              filter: [
+                'all',
+                ['==', ['geometry-type'], 'Polygon'],
+                ['!=', ['get', 'type'], 'walkable'],
+                ['!=', ['get', 'type'], 'dead-zone'],
+              ],
               paint: {
                 'line-color': [
                   'case',
@@ -589,7 +681,6 @@ export function MapStudioPage() {
               },
             },
             {
-              // Invisible larger hit target so gates beat nearby corridor lines
               id: 'existing-point-hit',
               type: 'circle',
               source: 'existing',
@@ -599,47 +690,11 @@ export function MapStudioPage() {
                 'circle-opacity': 0,
               },
             },
-            {
-              id: 'curve-preview-line',
-              type: 'line',
-              source: 'curve-preview',
-              paint: { 'line-color': '#00C1D5', 'line-width': 2.5, 'line-dasharray': [1.5, 1.5] },
-            },
-            {
-              id: 'curve-handle-arms',
-              type: 'line',
-              source: 'curve-handles',
-              filter: ['==', ['get', 'kind'], 'arm'],
-              paint: { 'line-color': '#fbb03b', 'line-width': 1.25 },
-            },
-            {
-              id: 'curve-anchors',
-              type: 'circle',
-              source: 'curve-handles',
-              filter: ['==', ['get', 'kind'], 'anchor'],
-              paint: {
-                'circle-radius': ['case', ['==', ['get', 'closeTarget'], 1], 6, 5],
-                'circle-color': ['case', ['==', ['get', 'closeTarget'], 1], '#00C1D5', '#fff'],
-                'circle-stroke-color': ['case', ['==', ['get', 'closeTarget'], 1], '#fff', '#fbb03b'],
-                'circle-stroke-width': ['case', ['==', ['get', 'closeTarget'], 1], 2.5, 2],
-              },
-            },
-            {
-              id: 'curve-knobs',
-              type: 'circle',
-              source: 'curve-handles',
-              filter: ['==', ['get', 'kind'], 'knob'],
-              paint: {
-                'circle-radius': 4,
-                'circle-color': '#fbb03b',
-                'circle-stroke-color': '#fff',
-                'circle-stroke-width': 1.5,
-              },
-            },
           ],
         },
         center: [place.lng, place.lat],
         zoom: 17,
+        pitch: 40,
         bearing: -87,
       })
 
@@ -695,14 +750,6 @@ export function MapStudioPage() {
               pointerDistance: CLOSE_PX,
               keyEvents: { cancel: 'Escape', finish: 'Enter' },
             }),
-            new TerraDrawFreehandMode({
-              autoClose: true,
-              preventPointsNearClose: true,
-              styles: {
-                ...closingStyles,
-                closingPointWidth: 7,
-              },
-            }),
           ],
         })
         draw.start()
@@ -710,18 +757,19 @@ export function MapStudioPage() {
         drawRef.current = draw
         // Native grab-cursor pan fights drawing/selection — pan only via Space+drag
         map.dragPan.disable()
+        uninstallLogoKeeper = installLogoStackKeeper(map)
         raiseExistingLayers(map)
-        void loadExisting(map, level, { history: 'reset' })
+        // Floor features load via the [mapInstance, floorId] effect — do not race here
         requestAnimationFrame(() => {
           if (cancelled || !map) return
           map.resize()
-          raiseExistingLayers(map)
+          raiseLogoLayers(map)
         })
         pendingTimers.push(
           window.setTimeout(() => {
-            if (cancelled || !map) return
-            map.resize()
-            raiseExistingLayers(map)
+            if (cancelled) return
+            mapObj.current?.resize()
+            if (mapObj.current) raiseLogoLayers(mapObj.current)
           }, 150),
         )
       })
@@ -734,6 +782,7 @@ export function MapStudioPage() {
       cancelled = true
       cancelAnimationFrame(raf)
       for (const t of pendingTimers) window.clearTimeout(t)
+      uninstallLogoKeeper?.()
       drawRef.current?.stop()
       drawRef.current = null
       map?.remove()
@@ -744,36 +793,8 @@ export function MapStudioPage() {
   }, [ctx?.place?.lng, ctx?.place?.lat])
 
   useEffect(() => {
-    const map = mapObj.current
-    if (!map?.isStyleLoaded()) return
-    // Selection belongs to one floor — clear when switching levels
-    if (selectedIdRef.current) {
-      applySelection(null)
-    }
-    void loadExisting(map, level, { history: 'reset' })
-  }, [level])
-
-  useEffect(() => {
     const draw = drawRef.current
     if (!draw) return
-    // Switching tools clears an in-progress Bézier draft
-    curveNodes.current = []
-    syncCurvePreview()
-    setFloatTip(null)
-    if (isBezierTool(tool)) {
-      // static = Terra Draw does not steal clicks
-      draw.setMode('static')
-      if (tool === 'curve') {
-        setHelp(
-          'Curve (walkable floor): click anchors · Alt+drag handles · click cyan first point or Enter to close · saves walkable',
-        )
-      } else {
-        setHelp(
-          'Walk curve (corridor): click anchors · Alt+drag handles · Enter finishes · saves path-network centerline',
-        )
-      }
-      return
-    }
     if (tool === 'gate') {
       draw.setMode('static')
       setHelp(
@@ -781,21 +802,18 @@ export function MapStudioPage() {
       )
       return
     }
-    const modeMap: Record<Exclude<Tool, 'curve' | 'walk-curve' | 'gate'>, string> = {
+    const modeMap: Record<Exclude<Tool, 'gate'>, string> = {
       // static so map click can hit saved corridors / shapes
       select: 'static',
       point: 'point',
       polygon: 'polygon',
       line: 'linestring',
-      freehand: 'freehand',
     }
-    draw.setMode(modeMap[tool as Exclude<Tool, 'curve' | 'walk-curve' | 'gate'>])
+    draw.setMode(modeMap[tool as Exclude<Tool, 'gate'>])
     if (tool === 'select') {
       setHelp('Select: click a walk corridor (dashed line) or shape, then Delete / Backspace')
     } else if (tool === 'polygon') {
       setHelp('Polygon: click vertices · click the first point (cyan) to close & auto-save · Space+drag pans')
-    } else if (tool === 'freehand') {
-      setHelp('Freehand: draw · return to start to close & auto-save · Space+drag pans')
     } else if (tool === 'line') {
       setHelp(
         'Walk corridor (line): draw centerline · auto-saves as path-network / class=path for visitor directions · Space+drag pans',
@@ -869,6 +887,7 @@ export function MapStudioPage() {
               stayOnTool: true,
               properties_extra: { host_feature_id: hostId },
               store_id: null,
+              facility_id: null,
               title: 'Gate',
             },
           )
@@ -947,13 +966,36 @@ export function MapStudioPage() {
         if (savingRef.current) return
         const feature = draw.getSnapshotFeature(id)
         if (!feature?.geometry) return
+        const g = feature.geometry
+        const isArea =
+          g.type === 'Polygon' ||
+          (feature.geometry as GeoJSON.Geometry).type === 'MultiPolygon'
+        if (isArea) {
+          const hit = findOverlappingAreaFeature(g, featuresRef.current, {
+            level: metaRef.current.level,
+          })
+          if (hit) {
+            const msg =
+              'Cannot save — shape overlaps another object. Adjust the polygon so it does not intersect.'
+            setHelp(msg)
+            alert(msg)
+            return
+          }
+        }
         savingRef.current = true
         try {
           await persistGeometry(feature.geometry, { clearOverlay: false, clearTitle: true })
           if (draw.hasFeature(id)) draw.removeFeatures([id])
           setHelp('Saved. Click to start the next shape.')
-        } catch {
-          setHelp('Save failed — fix and use Save drawing, or try again.')
+        } catch (err) {
+          if (err instanceof Error && err.message === 'OVERLAP') {
+            const msg =
+              'Cannot save — shape overlaps another object. Adjust so boundaries do not cross.'
+            setHelp(msg)
+            alert(msg)
+          } else {
+            setHelp('Save failed — fix and use Save drawing, or try again.')
+          }
         } finally {
           savingRef.current = false
         }
@@ -1082,20 +1124,54 @@ export function MapStudioPage() {
 
   async function loadExisting(
     map: MapLibreMap,
-    lvl: number,
+    target: { level?: number; floorId?: string } | number,
     opts: { history?: 'reset' | 'push' | 'none' } = { history: 'none' },
   ) {
-    const fc = await fetchStudioFeatures(lvl)
+    const floorKey =
+      typeof target === 'number'
+        ? undefined
+        : (target.floorId || floorId || '').trim() || undefined
+    const lvl =
+      typeof target === 'number'
+        ? target
+        : target.level != null
+          ? Number(target.level)
+          : level
+
+    const seq = ++loadSeqRef.current
+
+    let fc: GeoJSON.FeatureCollection
+    try {
+      fc = await fetchStudioFeatures({
+        floorId: floorKey,
+        level: Number.isFinite(lvl) ? lvl : undefined,
+      })
+    } catch (err) {
+      if (seq !== loadSeqRef.current) return
+      console.warn('[studio] floor load failed', err)
+      setHelp('Failed to load floor features — check API / login.')
+      return
+    }
+    if (seq !== loadSeqRef.current) return
+
     try {
       if (!map.getStyle()) return
     } catch {
       return
     }
-    featuresRef.current = fc.features || []
-    // Ensure each feature has a stable string id for promoteId + feature-state
+
+    // Clear drafts only after we have a successful response (avoids blank map on races)
+    try {
+      drawRef.current?.clear()
+    } catch {
+      /* ignore */
+    }
+
+    const raw = Array.isArray(fc?.features) ? fc.features : []
+    featuresRef.current = raw
     const normalized: GeoJSON.FeatureCollection = {
       type: 'FeatureCollection',
-      features: (fc.features || []).map((f) => {
+      features: raw.map((f) => {
         const id = String(f.id ?? f.properties?.id ?? '')
         return {
           ...f,
@@ -1104,48 +1180,56 @@ export function MapStudioPage() {
         }
       }),
     }
-    featuresRef.current = normalized.features
-    const corridors = normalized.features.filter((f) => {
-      const p = f.properties || {}
-      return (
-        p.type === 'walkable' ||
-        p.class === 'path' ||
-        p.type === 'path-network' ||
-        p.type === 'routing' ||
-        f.geometry?.type === 'LineString' ||
-        f.geometry?.type === 'MultiLineString'
-      )
-    }).length
-    setCorridorCount(corridors)
-    const pathLines = normalized.features.filter((f) => {
-      const p = f.properties || {}
-      return (
-        p.class === 'path' ||
-        p.type === 'path-network' ||
-        p.type === 'routing' ||
-        f.geometry?.type === 'LineString' ||
-        f.geometry?.type === 'MultiLineString'
-      )
-    }).length
-    setPathLineCount(pathLines)
+    const enriched = normalized.features.map((f) => {
+      const url = featureImageUrl(f)
+      if (!url || !f.properties) return f
+      return { ...f, properties: { ...f.properties, logo_url: url } }
+    })
+    if (seq !== loadSeqRef.current) return
+
+    publishLogoFeatures(enriched)
+    setCorridorCount(
+      enriched.filter((f) => {
+        const p = f.properties || {}
+        return (
+          p.class === 'path' ||
+          p.type === 'path-network' ||
+          p.type === 'routing' ||
+          f.geometry?.type === 'LineString' ||
+          f.geometry?.type === 'MultiLineString'
+        )
+      }).length,
+    )
+    setPathLineCount(
+      enriched.filter((f) => {
+        const p = f.properties || {}
+        return (
+          p.class === 'path' ||
+          p.type === 'path-network' ||
+          p.type === 'routing' ||
+          f.geometry?.type === 'LineString' ||
+          f.geometry?.type === 'MultiLineString'
+        )
+      }).length,
+    )
+
     const src = map.getSource('existing') as maplibregl.GeoJSONSource | undefined
-    src?.setData(normalized)
+    if (!src) {
+      setHelp('Map source missing — refresh the page.')
+      return
+    }
+    src.setData({ type: 'FeatureCollection', features: enriched })
     const stepsSrc = map.getSource('level-changer-steps') as maplibregl.GeoJSONSource | undefined
-    stepsSrc?.setData(buildLevelChangerSteps(normalized.features))
-    const syncLogos = async () => {
-      if (!map.isStyleLoaded()) return
-      ensureLogoLayers(map)
-      await syncFeatureLogos(map, featuresRef.current, logoDraftRef.current)
-      raiseExistingLayers(map)
+    stepsSrc?.setData(buildLevelChangerSteps(enriched))
+    await syncLogosNow(map, logoDraftRef.current)
+    if (seq !== loadSeqRef.current) return
+    raiseLogoLayers(map)
+    try {
+      map.triggerRepaint()
+    } catch {
+      /* ignore */
     }
-    if (map.isStyleLoaded()) {
-      await syncLogos()
-    } else {
-      map.once('idle', () => {
-        void syncLogos()
-      })
-    }
-    // Re-apply selection only if that feature exists on this floor
+
     if (selectedIdRef.current) {
       const stillOnFloor = normalized.features.some(
         (f) => String(f.id ?? f.properties?.id) === selectedIdRef.current,
@@ -1172,195 +1256,6 @@ export function MapStudioPage() {
       }
     }
   }
-
-  function syncCurvePreview() {
-    const map = mapObj.current
-    if (!map) return
-    const nodes = curveNodes.current
-    const coords = tessellateNodes(nodes, 16)
-    const preview = map.getSource('curve-preview') as maplibregl.GeoJSONSource
-    const handles = map.getSource('curve-handles') as maplibregl.GeoJSONSource
-    if (!isBezierTool(tool) || !nodes.length) {
-      preview?.setData(emptyFc())
-      handles?.setData(emptyFc())
-      return
-    }
-    preview?.setData({
-      type: 'FeatureCollection',
-      features:
-        coords.length >= 2
-          ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } }]
-          : [],
-    })
-    const hf: GeoJSON.Feature[] = []
-    nodes.forEach((n, i) => {
-      hf.push({
-        type: 'Feature',
-        properties: {
-          kind: 'anchor',
-          i,
-          closeTarget: tool === 'curve' && nodes.length >= 3 && i === 0 ? 1 : 0,
-        },
-        geometry: { type: 'Point', coordinates: n.coord },
-      })
-      if (n.handleIn) {
-        hf.push({
-          type: 'Feature',
-          properties: { kind: 'arm' },
-          geometry: { type: 'LineString', coordinates: [n.coord, n.handleIn] },
-        })
-        hf.push({
-          type: 'Feature',
-          properties: { kind: 'knob' },
-          geometry: { type: 'Point', coordinates: n.handleIn },
-        })
-      }
-      if (n.handleOut) {
-        hf.push({
-          type: 'Feature',
-          properties: { kind: 'arm' },
-          geometry: { type: 'LineString', coordinates: [n.coord, n.handleOut] },
-        })
-        hf.push({
-          type: 'Feature',
-          properties: { kind: 'knob' },
-          geometry: { type: 'Point', coordinates: n.handleOut },
-        })
-      }
-    })
-    handles?.setData({ type: 'FeatureCollection', features: hf })
-    if (nodes.length >= 2) {
-      const desc = describeCurveNodes(nodes)
-      setMetricsHtml(desc.html)
-      // Keep tip text ready; position updated on mousemove
-      setFloatTip((prev) =>
-        desc.tip ? { text: desc.tip, x: prev?.x ?? 16, y: prev?.y ?? 16 } : null,
-      )
-    } else {
-      setMetricsHtml('Add at least 2 anchors to see length / bearing.')
-      setFloatTip(null)
-    }
-  }
-
-  useEffect(() => {
-    const map = mapObj.current
-    if (!map) return
-    const canvas = map.getCanvas()
-
-    let curveDragging = false
-    let curveDragIndex = -1
-    let activePointerId: number | null = null
-
-    const clientToLngLat = (clientX: number, clientY: number): [number, number] => {
-      const rect = canvas.getBoundingClientRect()
-      const point = new maplibregl.Point(clientX - rect.left, clientY - rect.top)
-      const ll = map.unproject(point)
-      return [ll.lng, ll.lat]
-    }
-
-    const updateHandle = (clientX: number, clientY: number) => {
-      if (!curveDragging || curveDragIndex < 0) return
-      const node = curveNodes.current[curveDragIndex]
-      if (!node) return
-      const handle = clientToLngLat(clientX, clientY)
-      node.handleOut = handle
-      node.handleIn = mirror(node.coord, handle)
-      syncCurvePreview()
-      // Keep tip glued to pointer during Alt-drag (even outside the map)
-      if (curveNodes.current.length >= 2) {
-        const rect = canvas.getBoundingClientRect()
-        const desc = describeCurveNodes(curveNodes.current)
-        if (desc.tip) {
-          setFloatTip({
-            text: desc.tip,
-            x: clientX - rect.left,
-            y: clientY - rect.top,
-          })
-        }
-      }
-    }
-
-    const endDrag = () => {
-      if (!curveDragging) return
-      curveDragging = false
-      curveDragIndex = -1
-      if (activePointerId != null) {
-        try {
-          canvas.releasePointerCapture(activePointerId)
-        } catch {
-          /* ignore */
-        }
-        activePointerId = null
-      }
-      window.removeEventListener('pointermove', onWinMove)
-      window.removeEventListener('pointerup', onWinUp)
-      window.removeEventListener('pointercancel', onWinUp)
-    }
-
-    const onWinMove = (e: PointerEvent) => {
-      if (!curveDragging) return
-      e.preventDefault()
-      updateHandle(e.clientX, e.clientY)
-    }
-
-    const onWinUp = (e: PointerEvent) => {
-      if (!curveDragging) return
-      if (activePointerId != null && e.pointerId !== activePointerId) return
-      updateHandle(e.clientX, e.clientY)
-      endDrag()
-    }
-
-    const onDown = (e: maplibregl.MapMouseEvent) => {
-      if (e.originalEvent.button !== 0) return
-      if (spacePanRef.current || adjustOverlay) return
-      if (!isBezierTool(tool)) return
-      e.preventDefault()
-      const coord: [number, number] = [e.lngLat.lng, e.lngLat.lat]
-      const alt = e.originalEvent.altKey || e.originalEvent.metaKey
-
-      // Curve (walkable) only: click near first point (≥3) → close as polygon
-      if (tool === 'curve' && !alt && curveNodes.current.length >= 3) {
-        const first = curveNodes.current[0].coord
-        if (pixelDist(map, first, coord) <= CLOSE_PX) {
-          void finishCurveClosed()
-          return
-        }
-      }
-
-      if (alt) {
-        pushHistory()
-        curveNodes.current.push({ coord, handleIn: null, handleOut: [...coord] })
-        curveDragging = true
-        curveDragIndex = curveNodes.current.length - 1
-        const pe = e.originalEvent as PointerEvent
-        activePointerId = typeof pe.pointerId === 'number' ? pe.pointerId : 1
-        try {
-          canvas.setPointerCapture(activePointerId)
-        } catch {
-          /* ignore */
-        }
-        // Window listeners keep control when the pointer leaves the map / curve
-        window.addEventListener('pointermove', onWinMove, { passive: false })
-        window.addEventListener('pointerup', onWinUp)
-        window.addEventListener('pointercancel', onWinUp)
-      } else {
-        pushHistory()
-        if (curveNodes.current.length >= 2) {
-          const prev = curveNodes.current[curveNodes.current.length - 1]
-          if (prev.handleOut) prev.handleOut = null
-        }
-        curveNodes.current.push({ coord, handleIn: null, handleOut: null })
-      }
-      syncCurvePreview()
-    }
-
-    map.on('mousedown', onDown)
-
-    return () => {
-      endDrag()
-      map.off('mousedown', onDown)
-    }
-  }, [tool, adjustOverlay, level])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1395,103 +1290,11 @@ export function MapStudioPage() {
       ) {
         e.preventDefault()
         void onDeleteSelected()
-        return
-      }
-
-      if (!isBezierTool(tool)) return
-      if (e.key === 'Enter') {
-        e.preventDefault()
-        if (tool === 'curve') {
-          if (curveNodes.current.length >= 3) void finishCurveClosed()
-          else setHelp('Need 3+ points to close a walkable area')
-        } else {
-          if (curveNodes.current.length >= 2) void finishWalkCurve()
-          else setHelp('Need 2+ points for a walk curve')
-        }
-      }
-      if (e.key === 'Escape') {
-        pushHistory()
-        curveNodes.current = []
-        syncCurvePreview()
-      }
-      if (e.key === 'Backspace' && curveNodes.current.length) {
-        e.preventDefault()
-        pushHistory()
-        curveNodes.current.pop()
-        syncCurvePreview()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [tool, selectedServerId, selectedType])
-
-  async function finishWalkCurve() {
-    if (savingRef.current) return
-    if (curveNodes.current.length < 2) {
-      setHelp('Need 2+ points for a walk curve')
-      return
-    }
-    const coordinates = tessellateNodes(curveNodes.current, 12)
-    if (coordinates.length < 2) return
-
-    curveNodes.current = []
-    syncCurvePreview()
-    savingRef.current = true
-    try {
-      await persistGeometry(
-        { type: 'LineString', coordinates },
-        {
-          clearOverlay: false,
-          clearTitle: true,
-          type: 'path-network',
-          stayOnTool: true,
-          select: false,
-        },
-      )
-      pushHistory()
-      setHelp('Walk curve saved. Click to start the next corridor curve.')
-    } catch {
-      setHelp('Save failed — try again.')
-    } finally {
-      savingRef.current = false
-    }
-  }
-
-  async function finishCurveClosed() {
-    if (savingRef.current) return
-    if (curveNodes.current.length < 3) {
-      setHelp('Need 3+ points to close a walkable area')
-      return
-    }
-    const coordinates = tessellateNodes(curveNodes.current, 12)
-    if (coordinates.length < 3) return
-    const ring: [number, number][] = coordinates.map((c) => [c[0], c[1]])
-    const a = ring[0]
-    const b = ring[ring.length - 1]
-    if (a[0] !== b[0] || a[1] !== b[1]) ring.push([a[0], a[1]])
-
-    curveNodes.current = []
-    syncCurvePreview()
-    savingRef.current = true
-    try {
-      await persistGeometry(
-        { type: 'Polygon', coordinates: [ring] },
-        {
-          clearOverlay: false,
-          clearTitle: true,
-          type: 'walkable',
-          stayOnTool: true,
-          select: false,
-        },
-      )
-      pushHistory()
-      setHelp('Walkable floor saved. Click to start the next shape.')
-    } catch {
-      setHelp('Save failed — try again.')
-    } finally {
-      savingRef.current = false
-    }
-  }
 
   async function persistGeometry(
     geometry: GeoJSON.Geometry,
@@ -1504,17 +1307,27 @@ export function MapStudioPage() {
       stayOnTool?: boolean
       properties_extra?: Record<string, unknown>
       store_id?: string | null
+      facility_id?: string | null
       title?: string | null
     } = {},
   ) {
-    const { level: lvl, floorId: fid, storeId: sid, title: ttl } = metaRef.current
+    const { level: lvl, floorId: fid, storeId: sid, facilityId: facId, title: ttl } = metaRef.current
     let type = opts.type || 'shop'
     if (!opts.type) {
       if (geometry.type === 'Point') type = 'poi'
       if (geometry.type === 'LineString' || geometry.type === 'MultiLineString') type = 'path-network'
-      if (geometry.type === 'Polygon' && sid) {
-        const fromGroup = typeFromStoreId(sid)
-        if (fromGroup !== 'shop') type = fromGroup
+      // Polygons use the currently selected type from the sidebar (shop / elevator / …)
+      if (geometry.type === 'Polygon' || geometry.type === 'MultiPolygon') {
+        type = metaRef.current.type || 'shop'
+      }
+    }
+
+    if (geometry.type === 'Polygon' || geometry.type === 'MultiPolygon') {
+      const hit = findOverlappingAreaFeature(geometry, featuresRef.current, {
+        level: lvl,
+      })
+      if (hit) {
+        throw new Error('OVERLAP')
       }
     }
 
@@ -1543,36 +1356,49 @@ export function MapStudioPage() {
     const storeForSave =
       opts.store_id !== undefined
         ? opts.store_id
-        : type === 'walkable' || type === 'gate'
-          ? null
-          : sid || null
+        : type === 'shop'
+          ? sid || null
+          : null
+
+    const facilityForSave =
+      opts.facility_id !== undefined
+        ? opts.facility_id
+        : type === 'facilities'
+          ? facId || null
+          : null
+
+    const facilityName =
+      facilityForSave && ctx?.facilities
+        ? ctx.facilities.find((f) => f.id === facilityForSave)?.name
+        : undefined
+    const titleForSave =
+      opts.title !== undefined
+        ? opts.title
+        : ttl || facilityName || null
 
     const saved = (await saveStudioFeature({
       type,
       class:
         type === 'path-network'
           ? 'path'
-          : type === 'walkable'
-            ? 'walkable'
-            : type === 'gate'
-              ? 'gate'
-              : null,
+          : type === 'gate'
+            ? 'gate'
+            : null,
       usecase:
-        type === 'walkable' || type === 'path-network' || type === 'gate'
-          ? 'routing'
-          : undefined,
+        type === 'path-network' || type === 'gate' ? 'routing' : undefined,
       level: lvl,
       floor_id: fid || null,
       store_id: storeForSave,
-      title: opts.title !== undefined ? opts.title : ttl || (type === 'walkable' ? 'Walkable' : null),
+      facility_id: facilityForSave,
+      title: titleForSave,
       x,
       y,
       geometry,
       placement_status: 'placed',
       properties_extra: opts.properties_extra,
       metadata:
-        x != null && y != null && type === 'shop'
-          ? { logo: { lng: x, lat: y, size: 0.45 } }
+        x != null && y != null && (type === 'shop' || type === 'facilities')
+          ? { logo: { lng: x, lat: y, size: type === 'facilities' ? 0.4 : 0.45 } }
           : undefined,
     })) as GeoJSON.Feature
 
@@ -1582,7 +1408,7 @@ export function MapStudioPage() {
       setAdjustOverlay(false)
     }
     if (opts.reload !== false && mapObj.current) {
-      await loadExisting(mapObj.current, lvl)
+      await loadExisting(mapObj.current, { floorId: metaRef.current.floorId || fid, level: lvl })
     }
 
     const savedId = String(saved?.id ?? saved?.properties?.id ?? '')
@@ -1591,10 +1417,12 @@ export function MapStudioPage() {
       if (!opts.stayOnTool) setTool('select')
       const hasLogo = Boolean(
         saved?.properties?.logo_url ||
-          ctx?.stores.find((s) => s.id === sid)?.logo_url,
+          saved?.properties?.facility_icon_url ||
+          ctx?.stores.find((s) => s.id === sid)?.logo_url ||
+          (facId ? ctx?.facilities?.find((f) => f.id === facId)?.icon_url : null),
       )
       if (hasLogo) {
-        setHelp('Saved. Click “Edit logo” to drag/resize the logo on the unit.')
+        setHelp('Saved. Icon/logo appears on the unit — click “Edit logo” to move or resize.')
       }
     }
 
@@ -1603,22 +1431,6 @@ export function MapStudioPage() {
 
   async function onSave() {
     const draw = drawRef.current
-    if (tool === 'curve' && curveNodes.current.length >= 3) {
-      await finishCurveClosed()
-      return
-    }
-    if (tool === 'walk-curve' && curveNodes.current.length >= 2) {
-      await finishWalkCurve()
-      return
-    }
-    if (isBezierTool(tool) && curveNodes.current.length > 0) {
-      setHelp(
-        tool === 'curve'
-          ? 'Need 3+ points, then close (cyan first point or Enter).'
-          : 'Need 2+ points, then Enter to finish the walk curve.',
-      )
-      return
-    }
     const feats = (draw?.getSnapshot() || []).filter((f) => f.geometry)
     if (!feats.length) {
       alert('Draw something first')
@@ -1628,24 +1440,46 @@ export function MapStudioPage() {
     savingRef.current = true
     try {
       let savedCount = 0
+      let skippedOverlap = 0
       for (const f of feats) {
-        await persistGeometry(f.geometry, {
-          clearOverlay: false,
-          clearTitle: true,
-          reload: false,
-          select: false,
-        })
-        savedCount += 1
+        try {
+          await persistGeometry(f.geometry, {
+            clearOverlay: false,
+            clearTitle: true,
+            reload: false,
+            select: false,
+          })
+          savedCount += 1
+        } catch (err) {
+          if (err instanceof Error && err.message === 'OVERLAP') {
+            skippedOverlap += 1
+            continue
+          }
+          throw err
+        }
       }
-      draw?.clear()
+      if (savedCount > 0) draw?.clear()
       setOverlayFile(null)
       setAdjustOverlay(false)
-      if (mapObj.current) await loadExisting(mapObj.current, level, { history: 'push' })
-      setHelp(
-        savedCount === 1
-          ? 'Saved 1 drawing (including walk corridors).'
-          : `Saved ${savedCount} drawings (including walk corridors).`,
-      )
+      if (mapObj.current && savedCount > 0) {
+        await loadExisting(mapObj.current, { floorId, level }, { history: 'push' })
+      }
+      if (skippedOverlap && !savedCount) {
+        const msg =
+          'Cannot save — shape(s) overlap other objects. Adjust so they do not intersect.'
+        setHelp(msg)
+        alert(msg)
+      } else if (skippedOverlap) {
+        const msg = `Saved ${savedCount}; skipped ${skippedOverlap} overlapping shape(s).`
+        setHelp(msg)
+        alert(msg)
+      } else {
+        setHelp(
+          savedCount === 1
+            ? 'Saved 1 drawing (including walk corridors).'
+            : `Saved ${savedCount} drawings (including walk corridors).`,
+        )
+      }
     } catch {
       setHelp('Save failed — some drafts may still be on the map. Try again.')
     } finally {
@@ -1671,9 +1505,7 @@ export function MapStudioPage() {
       selectedType === 'routing'
     const type = isCorridor
       ? 'path-network'
-      : storeId
-        ? typeFromStoreId(storeId)
-        : selectedType || 'shop'
+      : selectedType || 'shop'
     const isChanger =
       type === 'elevator' || type === 'stairs' || type === 'escalator'
     const props = (selected?.properties || {}) as Record<string, unknown>
@@ -1688,26 +1520,41 @@ export function MapStudioPage() {
       properties_extra.pair_code = String(props.pair_code)
     }
     try {
+      const lng = Number(props.logo_lng ?? props.x)
+      const lat = Number(props.logo_lat ?? props.y)
+      const seedFacilityLogo =
+        type === 'facilities' &&
+        facilityId &&
+        !props.logo_corners &&
+        Number.isFinite(lng) &&
+        Number.isFinite(lat)
+
       await updateStudioFeature(selectedServerId, {
         type,
         class: isCorridor ? 'path' : null,
         floor_id: floorId || null,
         level: fl?.level ?? level,
-        store_id: isCorridor ? null : storeId || null,
+        store_id: type === 'shop' ? storeId || null : null,
+        facility_id: type === 'facilities' ? facilityId || null : null,
         title: title || null,
         placement_status: 'placed',
+        ...(seedFacilityLogo
+          ? { metadata: { logo: { lng, lat, size: 0.4 } } }
+          : {}),
         ...(isChanger || Object.keys(properties_extra).length
           ? { properties_extra }
           : {}),
       })
-      if (mapObj.current) await loadExisting(mapObj.current, fl?.level ?? level)
+      if (mapObj.current) await loadExisting(mapObj.current, { floorId: fl?.id || floorId, level: fl?.level ?? level })
       setSelectedType(type)
       setHelp(
-        isChanger && pairCode.trim()
-          ? `Saved. Pair code “${pairCode.trim()}” — use the same code on the matching ${type} on another floor.`
-          : isCorridor
-            ? 'Corridor properties saved.'
-            : 'Properties saved.',
+        type === 'facilities' && facilityId
+          ? 'Saved. Facility icon shows on the map (from the Facilities list).'
+          : isChanger && pairCode.trim()
+            ? `Saved. Pair code “${pairCode.trim()}” — use the same code on the matching ${type} on another floor.`
+            : isCorridor
+              ? 'Corridor properties saved.'
+              : 'Properties saved.',
       )
     } catch {
       setHelp('Update failed.')
@@ -1725,16 +1572,25 @@ export function MapStudioPage() {
       return
     }
     const p = f.properties || {}
-    const storeLogo =
-      (p.logo_url as string | undefined) ||
-      ctx?.stores.find((s) => s.id === String(p.store_id || storeId))?.logo_url ||
-      null
-    if (!storeLogo) {
-      setHelp('This store has no logo — upload one on the Stores page first.')
+    const imageUrl =
+      resolveLogoUrl(
+        (p.logo_url as string | undefined) ||
+          (p.facility_icon_url as string | undefined) ||
+          ctx?.stores.find((s) => s.id === String(p.store_id || storeId))?.logo_url ||
+          ctx?.facilities?.find((fac) => fac.id === String(p.facility_id || facilityId))
+            ?.icon_url ||
+          null,
+      )
+    if (!imageUrl) {
+      setHelp(
+        selectedType === 'facilities'
+          ? 'This facility has no icon — upload one on the Facilities page first.'
+          : 'This store has no logo — upload one on the Stores page first.',
+      )
       return
     }
 
-    f.properties = { ...p, logo_url: storeLogo }
+    f.properties = { ...p, logo_url: imageUrl }
 
     const ring = featureRing(f) || undefined
     let corners = parseLogoCorners(p as Record<string, unknown>, f)
@@ -1756,7 +1612,7 @@ export function MapStudioPage() {
     const draft: LogoDraft = {
       featureId: selectedServerId,
       corners,
-      logoUrl: storeLogo,
+      logoUrl: imageUrl,
       ring,
     }
 
@@ -1764,12 +1620,8 @@ export function MapStudioPage() {
     setLogoDraft(draft)
     setLogoEditing(true)
     logoDraftRef.current = draft
-    ensureLogoLayers(map)
-    void syncFeatureLogos(map, featuresRef.current, draft).then(() => {
-      raiseLogoLayers(map)
-      const c = centerOf(corners!)
-      map.easeTo({ center: c, duration: 350 })
-    })
+    const c = centerOf(corners)
+    map.easeTo({ center: c, duration: 350 })
     setHelp(
       'Logo edit: drag body to move · corner handles to resize · top handle to rotate (same as Trace overlay)',
     )
@@ -1778,21 +1630,51 @@ export function MapStudioPage() {
   async function saveLogoPlacement() {
     if (!selectedServerId || !logoDraft) return
     const [lng, lat] = centerOf(logoDraft.corners)
+    const savedCorners = logoDraft.corners
+    const savedUrl = resolveLogoUrl(logoDraft.logoUrl)
     try {
-      await updateStudioFeature(selectedServerId, {
+      const saved = (await updateStudioFeature(selectedServerId, {
         metadata: {
           logo: {
-            corners: logoDraft.corners,
+            corners: savedCorners,
             lng,
             lat,
             size: 0.55,
           },
         },
-      })
+        x: lng,
+        y: lat,
+      })) as GeoJSON.Feature
+
+      // Patch local feature immediately so reload sync can't drop the logo
+      const local = featuresRef.current.find(
+        (feat) => String(feat.id ?? feat.properties?.id) === selectedServerId,
+      )
+      if (local) {
+        const props = { ...(local.properties || {}) } as Record<string, unknown>
+        const meta = {
+          ...((props.metadata as Record<string, unknown> | undefined) || {}),
+          logo: { corners: savedCorners, lng, lat, size: 0.55 },
+        }
+        local.properties = {
+          ...props,
+          ...((saved?.properties as Record<string, unknown>) || {}),
+          logo_url: savedUrl || props.logo_url || (saved?.properties as { logo_url?: string })?.logo_url,
+          logo_corners: savedCorners,
+          logo_lng: lng,
+          logo_lat: lat,
+          logo_size: 0.55,
+          metadata: meta,
+        }
+        publishLogoFeatures([...featuresRef.current])
+      }
+
       setLogoEditing(false)
       setLogoDraft(null)
       logoDraftRef.current = null
-      if (mapObj.current) await loadExisting(mapObj.current, level)
+      if (mapObj.current) {
+        await loadExisting(mapObj.current, { floorId, level })
+      }
       setHelp('Logo saved on top of the object.')
     } catch {
       setHelp('Logo save failed.')
@@ -1803,7 +1685,7 @@ export function MapStudioPage() {
     setLogoEditing(false)
     setLogoDraft(null)
     logoDraftRef.current = null
-    if (mapObj.current) void syncFeatureLogos(mapObj.current, featuresRef.current, null)
+    if (mapObj.current) void syncLogosNow(mapObj.current, null)
     setHelp('Logo edit cancelled.')
   }
 
@@ -1823,7 +1705,7 @@ export function MapStudioPage() {
       setLogoEditing(false)
       setLogoDraft(null)
       logoDraftRef.current = null
-      if (mapObj.current) await loadExisting(mapObj.current, level, { history: 'push' })
+      if (mapObj.current) await loadExisting(mapObj.current, { floorId, level }, { history: 'push' })
       setHelp('Deleted. Click another corridor or shape to select.')
     } catch {
       setHelp('Delete failed — check admin token / API.')
@@ -1836,7 +1718,7 @@ export function MapStudioPage() {
     try {
       await deleteStudioFeature(gateId)
       if (selectedIdRef.current === gateId) applySelection(null)
-      if (mapObj.current) await loadExisting(mapObj.current, level, { history: 'push' })
+      if (mapObj.current) await loadExisting(mapObj.current, { floorId, level }, { history: 'push' })
       setHelp('Gate removed.')
     } catch {
       setHelp('Gate delete failed — check admin token / API.')
@@ -1871,7 +1753,7 @@ export function MapStudioPage() {
         if (id) await deleteStudioFeature(id)
       }
       applySelection(null)
-      if (mapObj.current) await loadExisting(mapObj.current, level, { history: 'push' })
+      if (mapObj.current) await loadExisting(mapObj.current, { floorId, level }, { history: 'push' })
       setHelp(`Deleted ${corridors.length} walk corridor(s).`)
     } catch {
       setHelp('Bulk delete failed — check admin token / API.')
@@ -1884,9 +1766,6 @@ export function MapStudioPage() {
     { id: 'point', label: 'Point' },
     { id: 'polygon', label: 'Polygon' },
     { id: 'line', label: 'Walk corridor' },
-    { id: 'walk-curve', label: 'Walk curve' },
-    { id: 'freehand', label: 'Freehand' },
-    { id: 'curve', label: 'Curve' },
   ]
 
   const selectedIsCorridor =
@@ -1895,8 +1774,6 @@ export function MapStudioPage() {
     (selectedFeature?.properties as { class?: string } | undefined)?.class === 'path' ||
     selectedFeature?.geometry?.type === 'LineString' ||
     selectedFeature?.geometry?.type === 'MultiLineString'
-
-  const selectedIsWalkable = selectedType === 'walkable'
 
   // historyTick re-renders Undo/Redo enabled state
   const canUndo = historyTick >= 0 && historyRef.current.canUndo
@@ -1915,45 +1792,106 @@ export function MapStudioPage() {
       <div className="field">
         <label>Floor</label>
         <select
-          value={floorId}
+          value={floorId || ''}
           onChange={(e) => {
-            const fl = ctx?.floors.find((f) => f.id === e.target.value)
+            const nextId = e.target.value
+            const fl = ctx?.floors.find((f) => f.id === nextId)
             applySelection(null)
-            setFloorId(e.target.value)
-            if (fl) setLevel(fl.level)
+            setFloorId(nextId)
+            if (fl) setLevel(Number(fl.level))
+            // Reload is handled by the [mapInstance, floorId] effect
           }}
         >
+          {!floorId && <option value="">Select floor…</option>}
           {(ctx?.floors || []).map((f) => (
             <option key={f.id} value={f.id}>
-              {f.name} ({f.level})
+              {f.name} · level {f.level}
             </option>
           ))}
         </select>
-      </div>
-      <div className="field">
-        <label>Store</label>
-        <select value={storeId} onChange={(e) => setStoreId(e.target.value)}>
-          <option value="">— none —</option>
-          {(ctx?.stores || []).map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.group_name ? `${s.group_name} — ` : ''}
-              {s.name}
-            </option>
-          ))}
-        </select>
-        {storeId && (
-          <div className="mt-2 flex items-center gap-2 text-sm muted">
-            <span
-              className="inline-block h-3 w-3 rounded border border-[var(--border)]"
-              style={{
-                background: ctx?.stores.find((s) => s.id === storeId)?.color || '#00C1D5',
-              }}
-            />
-            Object will use this group color
-            {selectedLevelChanger ? ` · ${selectedLevelChanger}` : ''}
-          </div>
+        {floorId && (
+          <p className="muted text-xs m-0 mt-1">
+            Showing:{' '}
+            <strong>
+              {ctx?.floors.find((f) => f.id === floorId)?.name || floorId}
+            </strong>
+          </p>
         )}
       </div>
+      <div className="field">
+        <label>Object type</label>
+        <select
+          value={selectedType}
+          onChange={(e) => {
+            const next = e.target.value
+            setSelectedType(next)
+            if (next !== 'shop') setStoreId('')
+            if (next !== 'facilities') setFacilityId('')
+          }}
+        >
+          <option value="shop">Shop unit</option>
+          <option value="facilities">Facility</option>
+          <option value="elevator">Elevator</option>
+          <option value="escalator">Escalator</option>
+          <option value="stairs">Stairs</option>
+        <option value="poi">POI</option>
+          <option value="dead-zone">Dead zone (not walkable)</option>
+          <option value="path-network">Path / corridor</option>
+          {/* Legacy types kept only so existing features remain editable */}
+          {selectedType === 'dining' ? <option value="dining">Dining (legacy)</option> : null}
+          {selectedType === 'entertainment' ? (
+            <option value="entertainment">Entertainment (legacy)</option>
+          ) : null}
+        </select>
+        <p className="muted text-xs m-0 mt-1">
+          Map role only. Link a <strong>Shop</strong> or <strong>Facility</strong> from the catalog.
+          Elevator / Escalator / Stairs show circular icons. Dead zones block routes and can have a
+          title. Elevators need the same pair code on both floors.
+        </p>
+      </div>
+      {selectedType === 'dead-zone' ? (
+        <p className="muted text-xs m-0 rounded-lg border border-dashed border-[var(--border)] p-3">
+          Dead zones are not walkable — routing will not cut through them. Set a <strong>Title</strong>{' '}
+          (optional) to label the area on the visitor map.
+        </p>
+      ) : null}
+      {selectedType === 'shop' ? (
+        <div className="field">
+          <label>Shop (optional)</label>
+          <select value={storeId} onChange={(e) => setStoreId(e.target.value)}>
+            <option value="">— none —</option>
+            {(ctx?.stores || []).map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+      {selectedType === 'facilities' ? (
+        <div className="field">
+          <label>Facility (from list)</label>
+          <select
+            value={facilityId}
+            onChange={(e) => {
+              const id = e.target.value
+              setFacilityId(id)
+              const name = ctx?.facilities?.find((f) => f.id === id)?.name
+              if (name && !title.trim()) setTitle(name)
+            }}
+          >
+            <option value="">— none —</option>
+            {(ctx?.facilities || []).map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+          <p className="muted text-xs m-0 mt-1">
+            Create items under Admin → Facilities, then link them here.
+          </p>
+        </div>
+      ) : null}
       <div className="field">
         <label>Title</label>
         <input value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -2029,11 +1967,10 @@ export function MapStudioPage() {
       })()}
       {corridorCount === 0 && (
         <p className="muted text-sm m-0 rounded-lg border border-dashed border-[var(--border)] p-3">
-          No walkable floor on this level yet. Draw with <strong>Curve</strong> (close the shape)
-          or optional <strong>Walk corridor</strong> / <strong>Walk curve</strong> lines.
+          No walk corridors on this floor yet. Draw with <strong>Walk corridor</strong>.
         </p>
       )}
-      {pathLineCount > 0 && (
+      {/* {pathLineCount > 0 && (
         <button
           type="button"
           className="btn secondary w-full"
@@ -2041,19 +1978,12 @@ export function MapStudioPage() {
         >
           Delete all walk corridors on floor ({pathLineCount})
         </button>
-      )}
+      )} */}
       {selectedServerId && (
         <div className="rounded-lg border border-[var(--border)] p-3 space-y-2">
           <div className="text-sm font-medium">Selected object</div>
           <p className="muted text-xs m-0 break-all">{selectedServerId}</p>
-          <p className="muted text-xs m-0">
-            Type: {selectedIsWalkable ? 'Walkable floor' : selectedType}
-          </p>
-          {selectedIsWalkable && (
-            <p className="text-xs m-0 text-[var(--accent)]">
-              Visitors can walk inside this shape
-            </p>
-          )}
+          <p className="muted text-xs m-0">Type: {selectedType}</p>
           {selectedIsCorridor && (
             <p className="text-xs m-0 text-[var(--accent)]">
               Corridor · used for directions (path-network / class=path)
@@ -2071,14 +2001,6 @@ export function MapStudioPage() {
                 Same code on this {selectedLevelChanger?.toLowerCase()} and its partner on another
                 floor (e.g. both use <strong>1</strong>). Then click <strong>Save properties</strong>.
               </p>
-              {selectedType !== 'elevator' &&
-                selectedType !== 'stairs' &&
-                selectedType !== 'escalator' && (
-                  <p className="text-xs m-0 text-amber-400">
-                    Type is still “{selectedType}”. Click <strong>Save properties</strong> to turn it
-                    into {selectedLevelChanger}.
-                  </p>
-                )}
               {pairCode.trim() && (
                 <p className="muted text-xs m-0">
                   On this floor with code “{pairCode.trim()}”:{' '}
@@ -2110,7 +2032,9 @@ export function MapStudioPage() {
                   alt=""
                   className="h-8 w-8 rounded object-contain bg-white/10"
                 />
-                <span className="text-xs muted">Store logo</span>
+                <span className="text-xs muted">
+                  {selectedType === 'facilities' ? 'Facility icon' : 'Shop logo'}
+                </span>
               </div>
               {!logoEditing ? (
                 <button type="button" className="btn secondary" onClick={startLogoEdit}>
@@ -2138,7 +2062,13 @@ export function MapStudioPage() {
             </div>
           ) : (
             <p className="muted text-xs m-0">
-              Assign a store with a logo to place branding on this unit.
+              {selectedType === 'facilities'
+                ? facilityId
+                  ? 'This facility has no icon yet — upload one on Facilities, then Save properties.'
+                  : 'Link a Facility with an icon, then Save properties to show it on the map.'
+                : storeId
+                  ? 'This shop has no logo yet — upload one on the Shops page, Save properties, then Edit logo.'
+                  : 'Assign a shop with a logo, then Save properties to place branding on this unit.'}
             </p>
           )}
         </div>
@@ -2156,10 +2086,6 @@ export function MapStudioPage() {
         ))}
       </div>
       <p className="muted text-sm">{help}</p>
-      <div
-        className="studio-metrics rounded-lg border border-[var(--border)] p-3 text-sm leading-relaxed bg-black/25"
-        dangerouslySetInnerHTML={{ __html: metricsHtml }}
-      />
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -2188,10 +2114,6 @@ export function MapStudioPage() {
           onClick={() => {
             pushHistory()
             drawRef.current?.clear()
-            curveNodes.current = []
-            syncCurvePreview()
-            setMetricsHtml('Draw a curve to see length, angle, and straight vs curved tips.')
-            setFloatTip(null)
             pushHistory()
           }}
         >
@@ -2264,24 +2186,19 @@ export function MapStudioPage() {
       }`}
     >
       <div ref={mapRef} className="h-full w-full min-h-[420px]" />
-      {floatTip && (
-        <div
-          className="pointer-events-none absolute z-10 max-w-[240px] rounded-md border border-[#fbb03b] bg-[rgba(15,15,18,0.92)] px-2.5 py-1.5 text-xs text-white leading-snug shadow-lg"
-          style={{ left: floatTip.x, top: floatTip.y, transform: 'translate(12px, 12px)' }}
-        >
-          {floatTip.text}
-        </div>
-      )}
-      <div className="studio-metrics pointer-events-none absolute left-3 top-3 z-10 max-w-[280px] rounded-lg border border-[var(--border)] bg-[rgba(0,0,0,0.75)] px-3 py-2 text-xs text-white leading-relaxed backdrop-blur-sm">
-        <div className="mb-1 text-[10px] uppercase tracking-wide text-[#fbb03b]">Metrics</div>
-        <div dangerouslySetInnerHTML={{ __html: metricsHtml }} />
-      </div>
       <MapTraceOverlay
         map={mapInstance}
         file={overlayFile}
         opacity={overlayOpacity}
         adjusting={adjustOverlay}
         fitKey={overlayFitKey}
+      />
+      <StudioLogosOverlay
+        map={mapInstance}
+        features={logoFeatures}
+        logoByStoreId={logoByStoreId}
+        logoByFacilityId={logoByFacilityId}
+        draft={logoEditing ? logoDraft : null}
       />
       <LogoEditControls
         map={mapInstance}

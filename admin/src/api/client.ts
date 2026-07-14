@@ -42,6 +42,12 @@ export async function createResource<T>(path: string, body: unknown) {
 }
 
 export async function updateResource<T>(path: string, id: string, body: unknown) {
+  // PHP does not populate uploaded files on real PUT — spoof via POST for FormData.
+  if (typeof FormData !== 'undefined' && body instanceof FormData) {
+    body.append('_method', 'PUT')
+    const { data } = await api.post(`/api/v1/admin/${path}/${encodeURIComponent(id)}`, body)
+    return (data.data ?? data) as T
+  }
   const { data } = await api.put(`/api/v1/admin/${path}/${encodeURIComponent(id)}`, body)
   return (data.data ?? data) as T
 }

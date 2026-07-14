@@ -105,7 +105,6 @@
         <a href="{{ route('admin.studio') }}">Map Studio</a>
         <a href="{{ route('admin.groups.index') }}">Groups</a>
         <a href="{{ route('admin.stores.index') }}">Stores</a>
-        <a href="{{ route('admin.amenities.index') }}">Amenities</a>
         <a href="{{ route('admin.floors.index') }}">Floors</a>
         <a href="{{ route('admin.features.index') }}">Features</a>
         <a href="{{ route('admin.geojson.create') }}">Import GeoJSON/CSV</a>

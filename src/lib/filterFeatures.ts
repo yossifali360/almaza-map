@@ -1,67 +1,4 @@
-import type { Amenity, IndoorFeature } from "./types";
-
-const SHOP_CATEGORIES = [
-  "Fashion - Accessories / Handbags / Shoes",
-  "Fashion - Children & Maternity",
-  "Fashion - Ladies",
-  "Fashion - Men",
-  "Fashion - Unisex",
-  "Books / Stationery / Toys / Games / Gifts",
-  "Electronics / Home Appliances / Mobile Phones",
-  "Household / Furniture / Carpets",
-  "Hypermarket",
-  "Jewellery & Watches",
-  "Luggage / Leather Goods",
-  "Optics & Sunglasses",
-  "Pharmacies / Health & Beauty / Fitness / Cosmetics / Perfumes",
-  "Banks & Financial Services",
-  "Services",
-  "Sportswear & Goods",
-  "Tailors & Textiles",
-];
-
-const DINE_CATEGORIES = [
-  "Restaurants",
-  "Cafes",
-  "Fast Food",
-  "Chocolates / Confectionery / Ice Cream",
-];
-
-const ENTERTAINMENT_CATEGORIES = [
-  "Entertainment",
-  "Magic Planet",
-  "Vox Cinema",
-  "iFLY",
-  "Snow/Ski",
-  "Little Explorers",
-];
-
-const FACILITIES_CATEGORIES = [
-  "ATM",
-  "Entrance",
-  "Male Toilet",
-  "Female Toilet",
-  "Male Prayer Room",
-  "Female Prayer Room",
-  "Customer Service Desk",
-  "First Aid Room",
-  "Wheelchairs",
-  "Electric Car Charging Station",
-  "Lost and Found",
-  "Gift Card",
-  "Taxi",
-  "Bus",
-  "Careem Pick-up",
-];
-
-export const CATEGORY_TABS = [
-  { id: "shop", label: "Shop", amenities: SHOP_CATEGORIES },
-  { id: "dine", label: "Dine", amenities: DINE_CATEGORIES },
-  { id: "entertainment", label: "Entertainment", amenities: ENTERTAINMENT_CATEGORIES },
-  { id: "facilities", label: "Facilities", amenities: FACILITIES_CATEGORIES },
-] as const;
-
-export type CategoryTabId = (typeof CATEGORY_TABS)[number]["id"];
+import type { IndoorFeature } from "./types";
 
 export function featureTitle(f: IndoorFeature): string {
   const p = f.properties || {};
@@ -69,6 +6,7 @@ export function featureTitle(f: IndoorFeature): string {
     p.title_i18n?.en ||
     p.title ||
     (typeof p.store_name === "string" ? p.store_name : "") ||
+    (typeof p.facility_name === "string" ? p.facility_name : "") ||
     (typeof p.group_name === "string" ? p.group_name : "") ||
     (typeof p.title_i18n?.ar === "string" ? p.title_i18n.ar : "") ||
     (typeof p.type === "string" ? p.type : "") ||
@@ -77,83 +15,67 @@ export function featureTitle(f: IndoorFeature): string {
   );
 }
 
-export function searchableFeatures(
-  features: IndoorFeature[],
-  amenities: Amenity[]
-): IndoorFeature[] {
-  const amenityMap = new Map(amenities.map((a) => [a.id, a.title]));
+export function searchableFeatures(features: IndoorFeature[]): IndoorFeature[] {
   return features.filter((f) => {
     const title = featureTitle(f);
     if (!title) return false;
     const type = f.properties?.type;
     if (type === "poi" || type === "landmark") return true;
     if (type === "elevator" || type === "escalator" || type === "stairs") return false;
-    if (type === "path-network" || type === "floor" || type === "walkable" || type === "gate") return false;
-    const amenityTitle = f.properties?.amenity
-      ? amenityMap.get(f.properties.amenity)
-      : undefined;
-    if (amenityTitle?.includes("Parking Bays")) return false;
-    if (amenityTitle === "Other - Hidden" || amenityTitle === "Vacant") return false;
+    if (type === "dead-zone") return false;
+    if (
+      type === "path-network" ||
+      type === "floor" ||
+      type === "gate"
+    ) {
+      return false;
+    }
     return Boolean(title);
   });
 }
 
 export function filterByQuery(
   features: IndoorFeature[],
-  query: string,
-  amenities: Amenity[]
+  query: string
 ): IndoorFeature[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const amenityMap = new Map(amenities.map((a) => [a.id, a.title]));
-  return searchableFeatures(features, amenities)
+  return searchableFeatures(features)
     .filter((f) => {
       const title = featureTitle(f).toLowerCase();
-      const am = f.properties?.amenity
-        ? amenityMap.get(f.properties.amenity)?.toLowerCase() || ""
-        : "";
-      return title.includes(q) || am.includes(q);
+      const sub = String(f.properties?.subcategory_name || "").toLowerCase();
+      const cat = String(f.properties?.category_name || "").toLowerCase();
+      return title.includes(q) || sub.includes(q) || cat.includes(q);
     })
     .slice(0, 60);
 }
 
-export function filterByAmenityTitle(
+export function shopsForSubcategory(
   features: IndoorFeature[],
-  amenityTitle: string,
-  amenities: Amenity[]
+  subcategoryId: string
 ): IndoorFeature[] {
-  const ids = new Set(
-    amenities.filter((a) => a.title === amenityTitle).map((a) => a.id)
-  );
-  return searchableFeatures(features, amenities)
-    .filter((f) => f.properties?.amenity && ids.has(f.properties.amenity))
+  return searchableFeatures(features)
+    .filter((f) => f.properties?.subcategory_id === subcategoryId)
     .sort((a, b) => featureTitle(a).localeCompare(featureTitle(b)));
 }
 
-export function amenityTitleFor(
-  feature: IndoorFeature,
-  amenities: Amenity[]
-): string {
-  const id = feature.properties?.amenity;
-  if (!id) return feature.properties?.type || "";
-  return amenities.find((a) => a.id === id)?.title || "";
-}
-
-export function findParkingByBay(
+export function uncategorizedShops(
   features: IndoorFeature[],
-  bayQuery: string
-): IndoorFeature | undefined {
-  const q = bayQuery.trim();
-  if (!q) return undefined;
-  return features.find((f) => {
-    const bays = String(f.properties?.metadata?.bays || "");
-    if (!bays) return false;
-    return bays
-      .split(/[,\s]+/)
-      .map((b) => b.trim())
-      .filter(Boolean)
-      .includes(q);
-  });
+  categories: { subcategories: { id: string }[] }[]
+): IndoorFeature[] {
+  const known = new Set(
+    categories.flatMap((c) => c.subcategories.map((s) => s.id))
+  );
+  return searchableFeatures(features)
+    .filter((f) => {
+      const type = f.properties?.type;
+      if (type && type !== "shop" && type !== "dining" && type !== "dining-booth") {
+        return false;
+      }
+      const subId = f.properties?.subcategory_id;
+      return !subId || !known.has(String(subId));
+    })
+    .sort((a, b) => featureTitle(a).localeCompare(featureTitle(b)));
 }
 
 export function getFeatureCenter(

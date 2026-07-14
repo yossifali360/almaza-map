@@ -1,28 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Map } from "maplibre-gl";
 import { MapView } from "./components/MapView";
-import { SearchBar } from "./components/SearchBar";
 import { FloorSwitcher } from "./components/FloorSwitcher";
-import { BottomNav } from "./components/BottomNav";
-import { CategoriesPanel } from "./components/CategoriesPanel";
+import { SideMenu } from "./components/SideMenu";
 import { PoiDetailPanel } from "./components/PoiDetailPanel";
-import { SearchResults } from "./components/SearchResults";
-import { FindCarPanel } from "./components/FindCarPanel";
 import { MorePanel } from "./components/MorePanel";
 import { DirectionsPanel } from "./components/DirectionsPanel";
 import { loadAppData, type AppData } from "./lib/loadData";
 import type { IndoorFeature, PanelMode } from "./lib/types";
-import {
-  featureTitle,
-  filterByQuery,
-  findParkingByBay,
-} from "./lib/filterFeatures";
+import { featureTitle } from "./lib/filterFeatures";
 import { findFloorByLevel } from "./lib/floors";
 import {
+  availableLevelChangerKinds,
   computeRoute,
   explainNoRoute,
   noRouteHint,
   warmupRoutingGraph,
+  type LevelChangerKind,
   type RouteStep,
 } from "./lib/routing";
 import { WalkAnimation, type WalkStatus } from "./lib/walkAnimation";
@@ -58,8 +52,7 @@ function fitRoute(map: Map, fc: GeoJSON.FeatureCollection) {
       [maxLng, maxLat],
     ],
     {
-      // Keep path above the tall directions drawer / bottom nav
-      padding: { top: 120, bottom: 340, left: 48, right: 72 },
+      padding: { top: 120, bottom: 280, left: 320, right: 72 },
       duration: 800,
       maxZoom: 19,
     }
@@ -85,7 +78,8 @@ export default function App() {
   const [walkProgress, setWalkProgress] = useState(0);
   const [floorFade, setFloorFade] = useState(false);
   const [floorFadeLabel, setFloorFadeLabel] = useState("");
-  const [carMsg, setCarMsg] = useState<string | undefined>();
+  const [preferredChanger, setPreferredChanger] =
+    useState<LevelChangerKind | null>(null);
   const mapRef = useRef<Map | null>(null);
   const walkRef = useRef<WalkAnimation | null>(null);
   const routingBusyRef = useRef(false);
@@ -121,6 +115,21 @@ export default function App() {
     };
   }, []);
 
+  const availableChangers = useMemo(
+    () => (data ? availableLevelChangerKinds(data.features.features) : []),
+    [data]
+  );
+
+  useEffect(() => {
+    if (!availableChangers.length) {
+      setPreferredChanger(null);
+      return;
+    }
+    setPreferredChanger((cur) =>
+      cur && availableChangers.includes(cur) ? cur : availableChangers[0]
+    );
+  }, [availableChangers]);
+
   useEffect(() => {
     loadAppData()
       .then((d) => {
@@ -137,11 +146,6 @@ export default function App() {
       })
       .catch((e: Error) => setError(e.message || "Failed to load map data"));
   }, []);
-
-  const searchResults = useMemo(() => {
-    if (!data || !query.trim()) return [];
-    return filterByQuery(data.features.features, query, data.amenities);
-  }, [data, query]);
 
   const buildHint = useCallback(
     (
@@ -165,7 +169,7 @@ export default function App() {
         result.changerTypes.length > 0
           ? result.changerTypes.join(" / ")
           : "elevator / escalator";
-      return `Uses ${via} · ${fromFloor?.name || "start"} → ${toFloor?.name || "destination"}`;
+      return `Uses ${via} · ${fromFloor?.name || "start"} → ${toFloor?.name || "destination"} · switch floor to see each part`;
     },
     [data]
   );
@@ -177,7 +181,11 @@ export default function App() {
   }, []);
 
   const runRoute = useCallback(
-    (from: IndoorFeature, to: IndoorFeature) => {
+    (
+      from: IndoorFeature,
+      to: IndoorFeature,
+      changerOverride?: LevelChangerKind | null
+    ) => {
       if (!data || routingBusyRef.current) return;
       routingBusyRef.current = true;
       setRoutingBusy(true);
@@ -185,15 +193,24 @@ export default function App() {
       setDirectionsMode(true);
       setPanel("directions");
 
+      const preferred =
+        changerOverride !== undefined ? changerOverride : preferredChanger;
+
       window.setTimeout(() => {
         try {
           clearWalk();
-          const result = computeRoute(data.features.features, from, to);
+          const result = computeRoute(data.features.features, from, to, {
+            preferredChanger: preferred,
+          });
           if (!result) {
             setRoute(null);
             setRouteSteps([]);
             setRouteHint(
-              noRouteHint(explainNoRoute(data.features.features, from, to))
+              preferred
+                ? `No route via ${preferred}. Try another option.`
+                : noRouteHint(
+                    explainNoRoute(data.features.features, from, to)
+                  )
             );
             return;
           }
@@ -221,7 +238,7 @@ export default function App() {
         }
       }, 30);
     },
-    [data, level, buildHint, clearWalk]
+    [data, level, buildHint, clearWalk, preferredChanger]
   );
 
   const playWalk = useCallback(() => {
@@ -251,7 +268,9 @@ export default function App() {
             ? "escalator"
             : info.changerType === "elevator"
               ? "elevator"
-              : "level change";
+              : info.changerType === "stairs"
+                ? "stairs"
+                : "level change";
         const toFloor = data
           ? findFloorByLevel(data.floors, info.toLevel)
           : undefined;
@@ -259,11 +278,11 @@ export default function App() {
           `Taking ${via} to ${toFloor?.name || `level ${info.toLevel}`}…`
         );
         setFloorFade(true);
-        await sleep(520);
+        await sleep(1400);
         switchFloor();
-        await sleep(180);
+        await sleep(500);
         setFloorFade(false);
-        await sleep(480);
+        await sleep(900);
       },
       onProgress: (t) => setWalkProgress(t),
       onStatus: (s) => {
@@ -278,13 +297,17 @@ export default function App() {
       },
       onLegChange: (leg) => {
         if (!map.getStyle()) return;
-        // Show only this floor's path during the walk
+        // Show only this floor's path during the walk (level so floor filter matches)
         setRouteData(map, {
           type: "FeatureCollection",
           features: [
             {
               type: "Feature",
-              properties: { type: "route", leg: leg.legIndex },
+              properties: {
+                type: "route",
+                level: leg.level,
+                leg: leg.legIndex,
+              },
               geometry: {
                 type: "LineString",
                 coordinates:
@@ -370,20 +393,6 @@ export default function App() {
     [directionsMode, panel, activeSlot, applyPickedPlace]
   );
 
-  const handleFindBay = useCallback(
-    (bay: string) => {
-      if (!data) return;
-      const found = findParkingByBay(data.features.features, bay);
-      if (!found) {
-        setCarMsg("Bay not found. Try another number.");
-        return;
-      }
-      setCarMsg(undefined);
-      selectFeature(found);
-    },
-    [data, selectFeature]
-  );
-
   if (error) {
     return (
       <div className="boot-screen">
@@ -401,15 +410,6 @@ export default function App() {
     );
   }
 
-  const bottomTab =
-    panel === "categories"
-      ? "categories"
-      : panel === "findcar"
-        ? "findcar"
-        : panel === "more" || panel === "directions"
-          ? "more"
-          : null;
-
   return (
     <div className="app">
       <MapView
@@ -425,34 +425,25 @@ export default function App() {
         }}
       />
 
-      <div className="overlay top">
-        <SearchBar
-          value={query}
-          onChange={(v) => {
-            setQuery(v);
-            if (v.trim()) {
-              setPanel("search");
-            } else if (panel === "search") {
-              setPanel(directionsMode ? "directions" : "none");
-            }
-          }}
-          onFocus={() => {
-            if (query.trim()) setPanel("search");
-          }}
-          onClear={() => {
-            setQuery("");
-            if (panel === "search") {
-              setPanel(directionsMode ? "directions" : "none");
-            }
-          }}
-        />
-        {directionsMode && !(routeFrom && routeTo) ? (
-          <div className="picking-banner">
-            Selecting <strong>{activeSlot === "from" ? "start" : "destination"}</strong> —
-            tap the map or search
-          </div>
-        ) : null}
-      </div>
+      <SideMenu
+        categories={data.categories}
+        features={data.features.features}
+        floors={data.floors}
+        query={query}
+        onQueryChange={setQuery}
+        onSelectShop={selectFeature}
+        onMore={() => {
+          setDirectionsMode(false);
+          setPanel((p) => (p === "more" ? "none" : "more"));
+        }}
+      />
+
+      {directionsMode && !(routeFrom && routeTo) ? (
+        <div className="picking-banner side-offset">
+          Selecting <strong>{activeSlot === "from" ? "start" : "destination"}</strong> —
+          tap the map or search
+        </div>
+      ) : null}
 
       <FloorSwitcher
         floors={data.floors}
@@ -517,27 +508,9 @@ export default function App() {
           </div>
         ) : null}
 
-        {panel === "categories" && (
-          <CategoriesPanel
-            features={data.features.features}
-            amenities={data.amenities}
-            onSelect={selectFeature}
-            onClose={() => setPanel("none")}
-          />
-        )}
-        {panel === "search" && (
-          <SearchResults
-            query={query}
-            results={searchResults}
-            amenities={data.amenities}
-            onSelect={selectFeature}
-            onClose={() => setPanel("none")}
-          />
-        )}
         {panel === "poi" && selected && (
           <PoiDetailPanel
             feature={selected}
-            amenities={data.amenities}
             floors={data.floors}
             onClose={() => {
               setPanel("none");
@@ -572,6 +545,12 @@ export default function App() {
             hasRoute={Boolean(route && routeSteps.length >= 2)}
             walkStatus={walkStatus}
             walkProgress={walkProgress}
+            availableChangers={availableChangers}
+            preferredChanger={preferredChanger}
+            onPreferredChanger={(kind) => {
+              setPreferredChanger(kind);
+              if (routeFrom && routeTo) runRoute(routeFrom, routeTo, kind);
+            }}
             onSelectSlot={setActiveSlot}
             onClearSlot={(slot) => {
               if (slot === "from") setRouteFrom(null);
@@ -596,13 +575,6 @@ export default function App() {
               setDirectionsMode(false);
               setPanel("none");
             }}
-          />
-        )}
-        {panel === "findcar" && (
-          <FindCarPanel
-            onSearch={handleFindBay}
-            onClose={() => setPanel("none")}
-            message={carMsg}
           />
         )}
         {panel === "more" && (
@@ -630,15 +602,6 @@ export default function App() {
             }}
           />
         )}
-        {!walking ? (
-          <BottomNav
-            active={bottomTab}
-            onSelect={(tab) => {
-              setDirectionsMode(false);
-              setPanel((p) => (p === tab ? "none" : tab));
-            }}
-          />
-        ) : null}
       </div>
     </div>
   );

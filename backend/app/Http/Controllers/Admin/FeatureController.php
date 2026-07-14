@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Amenity;
 use App\Models\Floor;
 use App\Models\MapFeature;
 use App\Models\Store;
@@ -53,7 +52,6 @@ class FeatureController extends Controller
                 'placement_status' => 'unplaced',
             ]),
             'floors' => Floor::orderByDesc('level')->get(),
-            'amenities' => Amenity::orderBy('title')->get(),
             'stores' => Store::with('group')->orderBy('name')->get(),
             'featureTypes' => $this->featureTypes(),
         ]);
@@ -73,7 +71,6 @@ class FeatureController extends Controller
         return view('admin.features.form', [
             'feature' => $feature,
             'floors' => Floor::orderByDesc('level')->get(),
-            'amenities' => Amenity::orderBy('title')->get(),
             'stores' => Store::with('group')->orderBy('name')->get(),
             'featureTypes' => $this->featureTypes(),
         ]);
@@ -104,9 +101,9 @@ class FeatureController extends Controller
             'level' => 'nullable|numeric',
             'floor_id' => 'nullable|exists:floors,id',
             'store_id' => 'nullable|exists:stores,id',
+            'facility_id' => 'nullable|exists:facilities,id',
             'title' => 'nullable|string|max:191',
             'title_i18n_json' => 'nullable|string',
-            'amenity_id' => 'nullable|string|exists:amenities,id',
             'usecase' => 'nullable|string|max:64',
             'visibility' => 'nullable|string|max:64',
             'placement_status' => 'nullable|in:unplaced,placed',
@@ -143,9 +140,9 @@ class FeatureController extends Controller
             'level' => $data['level'] ?? null,
             'floor_id' => $data['floor_id'] ?? null,
             'store_id' => $data['store_id'] ?? null,
+            'facility_id' => $data['facility_id'] ?? null,
             'title' => $data['title'] ?? null,
             'title_i18n' => $titleI18n,
-            'amenity_id' => $data['amenity_id'] ?? null,
             'usecase' => $data['usecase'] ?? null,
             'visibility' => $data['visibility'] ?? null,
             'placement_status' => $data['placement_status'] ?? null,
@@ -162,7 +159,8 @@ class FeatureController extends Controller
         return [
             'shop', 'shop-booth', 'dining', 'dining-booth', 'entertainment',
             'anchor-shop', 'anchor-entertainment', 'facilities', 'elevator',
-            'escalator', 'stairs', 'poi', 'gate', 'floor', 'path-network', 'walkable',
+            'escalator', 'stairs', 'poi', 'gate', 'floor', 'path-network',
+            'dead-zone',
             'parking_bays0', 'parking_bays-1', 'parking_bays05', 'parking_bays15',
         ];
     }

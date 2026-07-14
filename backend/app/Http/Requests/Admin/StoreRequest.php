@@ -17,9 +17,8 @@ class StoreRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'group_id' => 'required|exists:groups,id',
+            'subcategory_id' => 'required|exists:subcategories,id',
             'name' => 'required|string|max:191',
-            'amenity_id' => 'nullable|string|exists:amenities,id',
             'title_i18n' => 'nullable|array',
             'logo' => 'nullable|image|max:2048',
         ];

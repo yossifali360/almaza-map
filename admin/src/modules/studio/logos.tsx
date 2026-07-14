@@ -1,5 +1,6 @@
 import maplibregl, { Map as MapLibreMap } from 'maplibre-gl'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 
 /** TL, TR, BR, BL in lng/lat — same model as Trace overlay (georeferenced). */
 export type LogoCorners = [
@@ -332,18 +333,48 @@ function removeLogoImage(map: MapLibreMap, featureId: string) {
   try {
     if (map.getLayer(lid)) map.removeLayer(lid)
     if (map.getSource(sid)) map.removeSource(sid)
+    logoUrlBySource.delete(sid)
   } catch {
     /* ignore */
   }
 }
 
+export function resolveLogoUrl(raw: string | null | undefined): string | null {
+  if (!raw?.trim()) return null
+  const url = raw.trim()
+  if (/^(blob:|data:)/i.test(url)) return url
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const u = new URL(url)
+      if (u.pathname.startsWith('/storage/')) return u.pathname
+    } catch {
+      /* keep absolute */
+    }
+    return url
+  }
+  return url.startsWith('/') ? url : `/${url}`
+}
+
+const logoUrlBySource = new Map<string, string>()
+
+function loadImageUrl(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => resolve(true)
+    img.onerror = () => resolve(false)
+    img.src = url
+  })
+}
+
 function upsertLogoImage(map: MapLibreMap, featureId: string, url: string, corners: LogoCorners) {
   if (!styleReady(map)) return
+  const resolved = resolveLogoUrl(url)
+  if (!resolved) return
   const sid = sourceId(featureId)
   const lid = layerId(featureId)
   try {
     const existing = map.getSource(sid) as maplibregl.ImageSource | undefined
-    if (existing) {
+    if (existing && logoUrlBySource.get(sid) === resolved) {
       existing.setCoordinates(corners)
       if (!map.getLayer(lid)) {
         map.addLayer({
@@ -360,72 +391,50 @@ function upsertLogoImage(map: MapLibreMap, featureId: string, url: string, corne
       }
       return
     }
-    map.addSource(sid, { type: 'image', url, coordinates: corners })
+    // URL changed or first paint — recreate so MapLibre reloads the image
+    removeLogoImage(map, featureId)
+    map.addSource(sid, { type: 'image', url: resolved, coordinates: corners })
+    logoUrlBySource.set(sid, resolved)
     map.addLayer({
       id: lid,
       type: 'raster',
       source: sid,
       paint: { 'raster-opacity': 1, 'raster-fade-duration': 0 },
     })
-  } catch {
-    /* style not ready / duplicate source race */
+    try {
+      map.moveLayer(lid)
+    } catch {
+      /* ignore */
+    }
+  } catch (err) {
+    console.warn('[studio logos] upsert failed', featureId, err)
   }
 }
 
+export type LogoStoreLookup = Record<string, string | null | undefined>
+
 /**
- * Render all store logos as georeferenced MapLibre image overlays
- * (size stays fixed on the map when zooming — unlike symbol icon-size).
+ * Clear MapLibre logo rasters — admin paints logos via StudioLogosOverlay
+ * (HTML on the map container) so they stay visible above fills and update
+ * every render frame like MapLibre markers (locked on zoom/pan).
  */
 export async function syncFeatureLogos(
   map: MapLibreMap,
-  features: GeoJSON.Feature[],
+  _features: GeoJSON.Feature[] = [],
   draft?: LogoDraft | null,
+  _logoByStoreId?: LogoStoreLookup | null,
 ) {
   if (!styleReady(map)) return
-  ensureGizmo(map)
-  const keep = new Set<string>()
-
-  for (const f of features) {
-    const id = String(f.id ?? f.properties?.id ?? '')
-    const logoUrl =
-      (draft?.featureId === id ? draft.logoUrl : undefined) ||
-      (f.properties?.logo_url as string | undefined)
-    if (!id || !logoUrl) continue
-    keep.add(id)
-
-    let corners =
-      draft?.featureId === id
-        ? draft.corners
-        : parseLogoCorners(f.properties as Record<string, unknown>, f)
-    if (!corners) continue
-    if (draft?.featureId === id && draft.ring) {
-      corners = clampCornersToRing(corners, draft.ring)
-    }
-    upsertLogoImage(map, id, logoUrl, corners)
-  }
-
-  if (draft && !keep.has(draft.featureId) && draft.logoUrl) {
-    keep.add(draft.featureId)
-    upsertLogoImage(
-      map,
-      draft.featureId,
-      draft.logoUrl,
-      clampCornersToRing(draft.corners, draft.ring),
-    )
-  }
-
-  // Remove stale logo layers
   try {
     const style = map.getStyle()
-    for (const layer of style?.layers || []) {
+    for (const layer of [...(style?.layers || [])]) {
       if (!layer.id.startsWith('logo-img-layer-')) continue
       const fid = layer.id.slice('logo-img-layer-'.length)
-      if (!keep.has(fid)) removeLogoImage(map, fid)
+      removeLogoImage(map, fid)
     }
   } catch {
     /* ignore */
   }
-
   setGizmo(map, draft ? clampCornersToRing(draft.corners, draft.ring) : null)
 }
 
@@ -450,9 +459,115 @@ export function raiseLogoLayers(map: MapLibreMap) {
   }
 }
 
+/** Keep logo rasters above studio fill + TerraDraw — idle only. */
+export function installLogoStackKeeper(map: MapLibreMap): () => void {
+  const kick = () => raiseLogoLayers(map)
+  map.on('idle', kick)
+  kick()
+  return () => {
+    map.off('idle', kick)
+  }
+}
+
 export function refreshLogoGizmo(map: MapLibreMap, draft?: LogoDraft | null) {
   setGizmo(map, draft ? clampCornersToRing(draft.corners, draft.ring) : null)
   raiseLogoLayers(map)
+}
+
+export function ensureLogoLayers(map: MapLibreMap) {
+  ensureGizmo(map)
+}
+
+export type ScreenPt = { x: number; y: number }
+
+/** Local size of the transformed img (homography source square). */
+export const LOGO_SRC_SIZE = 100
+
+function adj(m: number[]): number[] {
+  return [
+    m[4] * m[8] - m[5] * m[7],
+    m[2] * m[7] - m[1] * m[8],
+    m[1] * m[5] - m[2] * m[4],
+    m[5] * m[6] - m[3] * m[8],
+    m[0] * m[8] - m[2] * m[6],
+    m[2] * m[3] - m[0] * m[5],
+    m[3] * m[7] - m[4] * m[6],
+    m[1] * m[6] - m[0] * m[7],
+    m[0] * m[4] - m[1] * m[3],
+  ]
+}
+
+function multmm(a: number[], b: number[]): number[] {
+  const c = new Array(9)
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      let cij = 0
+      for (let k = 0; k < 3; k++) cij += a[3 * i + k] * b[3 * k + j]
+      c[3 * i + j] = cij
+    }
+  }
+  return c
+}
+
+function multmv(m: number[], v: number[]): number[] {
+  return [
+    m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
+    m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
+    m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
+  ]
+}
+
+function basisToPoints(x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, x4: number, y4: number) {
+  const m = [x1, x2, x3, y1, y2, y3, 1, 1, 1]
+  const v = multmv(adj(m), [x4, y4, 1])
+  return multmm(m, [v[0], 0, 0, 0, v[1], 0, 0, 0, v[2]])
+}
+
+function general2DProjection(
+  x1s: number,
+  y1s: number,
+  x1d: number,
+  y1d: number,
+  x2s: number,
+  y2s: number,
+  x2d: number,
+  y2d: number,
+  x3s: number,
+  y3s: number,
+  x3d: number,
+  y3d: number,
+  x4s: number,
+  y4s: number,
+  x4d: number,
+  y4d: number,
+) {
+  const s = basisToPoints(x1s, y1s, x2s, y2s, x3s, y3s, x4s, y4s)
+  const d = basisToPoints(x1d, y1d, x2d, y2d, x3d, y3d, x4d, y4d)
+  return multmm(d, adj(s))
+}
+
+/** Map LOGO_SRC_SIZE² square → projected TL,TR,BR,BL (works under pitch). */
+export function quadToMatrix3d(tl: ScreenPt, tr: ScreenPt, br: ScreenPt, bl: ScreenPt): string {
+  const t = general2DProjection(
+    0,
+    0,
+    tl.x,
+    tl.y,
+    LOGO_SRC_SIZE,
+    0,
+    tr.x,
+    tr.y,
+    LOGO_SRC_SIZE,
+    LOGO_SRC_SIZE,
+    br.x,
+    br.y,
+    0,
+    LOGO_SRC_SIZE,
+    bl.x,
+    bl.y,
+  )
+  for (let i = 0; i < 9; i++) t[i] /= t[8]
+  return `matrix3d(${t[0]},${t[3]},0,${t[6]},${t[1]},${t[4]},0,${t[7]},0,0,1,0,${t[2]},${t[5]},0,${t[8]})`
 }
 
 type Props = {
@@ -461,16 +576,27 @@ type Props = {
   onChange: (corners: LogoCorners) => void
 }
 
+type ScreenPtLocal = ScreenPt
+
+function projectCorners(map: MapLibreMap, corners: LogoCorners): ScreenPtLocal[] {
+  return corners.map((c) => {
+    const p = map.project({ lng: c[0], lat: c[1] })
+    return { x: p.x, y: p.y }
+  })
+}
+
+function projectRotate(map: MapLibreMap, corners: LogoCorners): ScreenPt {
+  const r = rotateHandle(corners)
+  const p = map.project({ lng: r[0], lat: r[1] })
+  return { x: p.x, y: p.y }
+}
+
 /**
- * Trace-overlay-style controls: drag body to move, corner to resize, top handle to rotate.
- * Corners are geographic — zoom does not change logo map size.
- *
- * Live geometry stays in refs during drag (like TraceOverlay) so React state
- * updates do not tear down listeners mid-gesture.
+ * HTML edit handles + draft logo, portaled into MapLibre's canvas container
+ * so they stay locked during CSS zoom transforms and sit above WebGL.
  */
 export function LogoEditControls({ map, draft, onChange }: Props) {
-  const draftRef = useRef(draft)
-  draftRef.current = draft
+  const draftRef = useRef<LogoDraft | null>(draft)
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
   const draggingRef = useRef(false)
@@ -482,108 +608,135 @@ export function LogoEditControls({ map, draft, onChange }: Props) {
     startAngle: number
     startDist: number
   } | null>(null)
+  const [host, setHost] = useState<HTMLElement | null>(null)
+  const [screen, setScreen] = useState<{
+    corners: ScreenPt[]
+    rotate: ScreenPt
+    midTop: ScreenPt
+  } | null>(null)
 
-  // Paint / gizmo from props — skip while dragging so parent re-renders can't interrupt
   useEffect(() => {
-    if (!map) return
-
-    const paint = () => {
-      if (!styleReady(map)) return
-      if (!draft) {
-        setGizmo(map, null)
-        return
-      }
-      if (draggingRef.current) return
-      const corners = clampCornersToRing(draft.corners, draft.ring)
-      upsertLogoImage(map, draft.featureId, draft.logoUrl, corners)
-      setGizmo(map, corners)
-      raiseLogoLayers(map)
-    }
-
-    if (styleReady(map)) {
-      paint()
+    if (!map) {
+      setHost(null)
       return
     }
-    map.once('load', paint)
-    map.once('idle', paint)
+    const parent = map.getContainer()
+    const el = document.createElement('div')
+    el.className = 'studio-logo-edit-controls'
+    el.style.cssText =
+      'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6;overflow:hidden;'
+    parent.appendChild(el)
+    setHost(el)
     return () => {
-      map.off('load', paint)
-      map.off('idle', paint)
+      el.remove()
+      setHost(null)
     }
-  }, [map, draft])
+  }, [map])
 
   useEffect(() => {
-    if (!map || !draft) return
-    const featureId = draft.featureId
+    if (draggingRef.current) return
+    draftRef.current = draft
+  }, [draft])
 
-    const paint = (corners: LogoCorners) => {
-      const next = clampCornersToRing(corners, draftRef.current?.ring)
-      if (draftRef.current) draftRef.current = { ...draftRef.current, corners: next }
-      const sid = sourceId(featureId)
-      const img = map.getSource(sid) as maplibregl.ImageSource | undefined
-      img?.setCoordinates(next)
-      setGizmo(map, next)
-      return next
+  const paintScreen = (corners: LogoCorners) => {
+    if (!map || !draftRef.current) return
+    const next = clampCornersToRing(corners, draftRef.current.ring)
+    draftRef.current = { ...draftRef.current, corners: next }
+    const pts = projectCorners(map, next)
+    const rot = projectRotate(map, next)
+    setScreen({
+      corners: pts,
+      rotate: rot,
+      midTop: { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 },
+    })
+    return next
+  }
+
+  useEffect(() => {
+    if (!map || !draft) {
+      setScreen(null)
+      return
     }
+    if (!draggingRef.current) draftRef.current = draft
 
-    const onDown = (e: maplibregl.MapMouseEvent) => {
-      if (e.originalEvent.button !== 0) return
+    const refresh = () => {
+      if (draggingRef.current) return
       const d = draftRef.current
       if (!d) return
-      const layers = GIZMO_LAYERS.filter((id) => map.getLayer(id))
-      if (!layers.length) return
-      const hits = map.queryRenderedFeatures(e.point, { layers: [...layers] })
-      if (!hits.length) return
-      const kind = String(hits[0].properties?.kind ?? '')
-      const c = d.corners
-      const center = centerOf(c)
-      const start: [number, number] = [e.lngLat.lng, e.lngLat.lat]
-      const mode: 'move' | 'resize' | 'rotate' =
-        kind === 'rotate' || kind === 'rotate-arm'
-          ? 'rotate'
-          : kind === 'corner'
-            ? 'resize'
-            : 'move'
-      const ci = Number(hits[0].properties?.index ?? 0)
-      draggingRef.current = true
-      dragRef.current = {
-        mode,
-        start,
-        corners: [
-          [...c[0]] as [number, number],
-          [...c[1]] as [number, number],
-          [...c[2]] as [number, number],
-          [...c[3]] as [number, number],
-        ],
-        center,
-        startAngle: Math.atan2(start[0] - center[0], start[1] - center[1]),
-        startDist: Math.hypot(c[ci][0] - center[0], c[ci][1] - center[1]),
-      }
-      map.dragPan.disable()
-      e.preventDefault()
+      paintScreen(d.corners)
+    }
+    refresh()
+    map.on('move', refresh)
+    map.on('zoom', refresh)
+    map.on('rotate', refresh)
+    map.on('pitch', refresh)
+    map.on('resize', refresh)
+    return () => {
+      map.off('move', refresh)
+      map.off('zoom', refresh)
+      map.off('rotate', refresh)
+      map.off('pitch', refresh)
+      map.off('resize', refresh)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, draft])
+
+  function startDrag(
+    e: ReactPointerEvent,
+    mode: 'move' | 'resize' | 'rotate',
+    cornerIndex = 0,
+  ) {
+    if (!map || !draftRef.current || e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    const d = draftRef.current
+    const c = d.corners
+    const center = centerOf(c)
+    const rect = map.getCanvas().getBoundingClientRect()
+    const pt = map.unproject([e.clientX - rect.left, e.clientY - rect.top])
+    const start: [number, number] = [pt.lng, pt.lat]
+    draggingRef.current = true
+    dragRef.current = {
+      mode,
+      start,
+      corners: [
+        [...c[0]] as [number, number],
+        [...c[1]] as [number, number],
+        [...c[2]] as [number, number],
+        [...c[3]] as [number, number],
+      ],
+      center,
+      startAngle: Math.atan2(start[0] - center[0], start[1] - center[1]),
+      startDist: Math.hypot(c[cornerIndex][0] - center[0], c[cornerIndex][1] - center[1]),
     }
 
-    const onMove = (e: maplibregl.MapMouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       const drag = dragRef.current
-      if (!drag) return
-      const cur: [number, number] = [e.lngLat.lng, e.lngLat.lat]
+      if (!drag || !map) return
+      const r = map.getCanvas().getBoundingClientRect()
+      const p = map.unproject([ev.clientX - r.left, ev.clientY - r.top])
+      const cur: [number, number] = [p.lng, p.lat]
       if (drag.mode === 'move') {
-        const dLng = cur[0] - drag.start[0]
-        const dLat = cur[1] - drag.start[1]
-        paint(
-          drag.corners.map((p) => [p[0] + dLng, p[1] + dLat] as [number, number]) as LogoCorners,
+        paintScreen(
+          drag.corners.map(
+            (q) =>
+              [q[0] + (cur[0] - drag.start[0]), q[1] + (cur[1] - drag.start[1])] as [
+                number,
+                number,
+              ],
+          ) as LogoCorners,
         )
         return
       }
       if (drag.mode === 'resize') {
         const dist = Math.hypot(cur[0] - drag.center[0], cur[1] - drag.center[1])
         const scale = Math.max(0.05, Math.min(20, drag.startDist > 0 ? dist / drag.startDist : 1))
-        paint(
+        paintScreen(
           drag.corners.map(
-            (p) =>
+            (q) =>
               [
-                drag.center[0] + (p[0] - drag.center[0]) * scale,
-                drag.center[1] + (p[1] - drag.center[1]) * scale,
+                drag.center[0] + (q[0] - drag.center[0]) * scale,
+                drag.center[1] + (q[1] - drag.center[1]) * scale,
               ] as [number, number],
           ) as LogoCorners,
         )
@@ -593,10 +746,10 @@ export function LogoEditControls({ map, draft, onChange }: Props) {
       const delta = ang - drag.startAngle
       const cos = Math.cos(delta)
       const sin = Math.sin(delta)
-      paint(
-        drag.corners.map((p) => {
-          const dx = p[0] - drag.center[0]
-          const dy = p[1] - drag.center[1]
+      paintScreen(
+        drag.corners.map((q) => {
+          const dx = q[0] - drag.center[0]
+          const dy = q[1] - drag.center[1]
           return [
             drag.center[0] + dx * cos - dy * sin,
             drag.center[1] + dx * sin + dy * cos,
@@ -606,31 +759,98 @@ export function LogoEditControls({ map, draft, onChange }: Props) {
     }
 
     const onUp = () => {
-      if (!dragRef.current) return
-      dragRef.current = null
-      draggingRef.current = false
       const corners = draftRef.current?.corners
-      if (corners) onChangeRef.current(corners)
-    }
-
-    map.on('mousedown', onDown)
-    map.on('mousemove', onMove)
-    map.on('mouseup', onUp)
-    map.on('mouseleave', onUp)
-
-    return () => {
-      map.off('mousedown', onDown)
-      map.off('mousemove', onMove)
-      map.off('mouseup', onUp)
-      map.off('mouseleave', onUp)
-      // Do not clear drag / gizmo here — only featureId changes remount this effect
-      draggingRef.current = false
       dragRef.current = null
+      draggingRef.current = false
+      if (corners) {
+        const committed: LogoCorners = [
+          [...corners[0]] as [number, number],
+          [...corners[1]] as [number, number],
+          [...corners[2]] as [number, number],
+          [...corners[3]] as [number, number],
+        ]
+        if (draftRef.current) draftRef.current = { ...draftRef.current, corners: committed }
+        onChangeRef.current(committed)
+      }
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
     }
-  }, [map, draft?.featureId])
 
-  return null
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
+  if (!host || !draft || !screen) return null
+
+  const framePoints = [...screen.corners, screen.corners[0]]
+    .map((p) => `${p.x},${p.y}`)
+    .join(' ')
+  const logoMatrix = quadToMatrix3d(
+    screen.corners[0],
+    screen.corners[1],
+    screen.corners[2],
+    screen.corners[3],
+  )
+  const draftLogoUrl = resolveLogoUrl(draft.logoUrl)
+
+  return createPortal(
+    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      {draftLogoUrl ? (
+        <img
+          src={draftLogoUrl}
+          alt=""
+          draggable={false}
+          className="absolute left-0 top-0 object-fill"
+          style={{
+            width: LOGO_SRC_SIZE,
+            height: LOGO_SRC_SIZE,
+            transformOrigin: '0 0',
+            transform: logoMatrix,
+            willChange: 'transform',
+          }}
+        />
+      ) : null}
+      <svg className="absolute inset-0 h-full w-full overflow-visible">
+        <polygon
+          points={framePoints}
+          fill="rgba(251,176,59,0.08)"
+          stroke="#fbb03b"
+          strokeWidth={2}
+          strokeDasharray="6 4"
+          className="pointer-events-auto cursor-move"
+          onPointerDown={(e) => startDrag(e, 'move')}
+        />
+        <line
+          x1={screen.midTop.x}
+          y1={screen.midTop.y}
+          x2={screen.rotate.x}
+          y2={screen.rotate.y}
+          stroke="#fbb03b"
+          strokeWidth={1.5}
+        />
+      </svg>
+      {screen.corners.map((p, i) => (
+        <button
+          key={i}
+          type="button"
+          aria-label={`Resize corner ${i + 1}`}
+          className="pointer-events-auto absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#fbb03b] bg-white shadow cursor-nwse-resize"
+          style={{ left: p.x, top: p.y }}
+          onPointerDown={(e) => startDrag(e, 'resize', i)}
+        />
+      ))}
+      <button
+        type="button"
+        aria-label="Rotate logo"
+        className="pointer-events-auto absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#fbb03b] shadow cursor-grab"
+        style={{ left: screen.rotate.x, top: screen.rotate.y }}
+        onPointerDown={(e) => startDrag(e, 'rotate')}
+      />
+    </div>,
+    host,
+  )
 }
+
 
 /** Fit logo to ~32% of the unit bbox (same idea as Trace “Fit to view”). */
 export function fitLogoToUnit(ring: [number, number][] | undefined | null): LogoCorners | null {
@@ -639,11 +859,6 @@ export function fitLogoToUnit(ring: [number, number][] | undefined | null): Logo
   const cx = (b.minLng + b.maxLng) / 2
   const cy = (b.minLat + b.maxLat) / 2
   return cornersFromLegacy(cx, cy, 0.55, ring)
-}
-
-// Back-compat no-ops / aliases used by older call sites
-export function ensureLogoLayers(map: MapLibreMap) {
-  ensureGizmo(map)
 }
 
 export type { LogoCorners as Corners }

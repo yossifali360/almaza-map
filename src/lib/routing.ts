@@ -19,11 +19,7 @@ type Graph = {
 };
 
 const DEG_PER_M = 1 / 111_000;
-/** Free-space grid cell size (meters). Smaller = smoother routes, slower build. */
-const CELL_M = 2.8;
-/** Padding around walkable bbox. */
-const BOUNDS_PAD_M = 8;
-/** Soft preference for corridor centerlines when both grid + lines exist. */
+/** Soft preference for authored corridor segments vs bridge links. */
 const PATH_LINE_BONUS = 0.85;
 /** densify corridor lines every N meters */
 const DENSIFY_M = 3;
@@ -42,19 +38,6 @@ const SHAFT_M = 28;
 /** cost penalty for using elevator/escalator/stairs (prefer walking same floor) */
 const CHANGER_COST = 0.00015;
 
-/** Only these polygon types are walkable surfaces. */
-const WALK_SURFACE_TYPES = new Set(["walkable", "walkable-block"]);
-
-/** Non-polygon / non-blocking utility types. */
-const NON_AREA_TYPES = new Set([
-  "path-network",
-  "routing",
-  "poi",
-  "landmark",
-  "floor",
-  "gate",
-]);
-
 /** Unit polygons that block straight-line shortcuts across open corridors. */
 const OBSTACLE_TYPES = new Set([
   "shop",
@@ -65,7 +48,11 @@ const OBSTACLE_TYPES = new Set([
   "anchor-shop",
   "anchor-entertainment",
   "facilities",
+  "dead-zone",
 ]);
+
+/** Hard blockers — never route / bridge / densify corridors through these. */
+const DEAD_ZONE_TYPES = new Set(["dead-zone"]);
 
 function dist(a: [number, number], b: [number, number]): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -161,168 +148,6 @@ function pointInRing(lng: number, lat: number, ring: number[][]): boolean {
     if (intersect) inside = !inside;
   }
   return inside;
-}
-
-/** Exterior ring + holes: inside exterior and outside all holes. */
-function pointInPolygon(lng: number, lat: number, rings: number[][][]): boolean {
-  if (!rings.length || !pointInRing(lng, lat, rings[0])) return false;
-  for (let h = 1; h < rings.length; h++) {
-    if (pointInRing(lng, lat, rings[h])) return false;
-  }
-  return true;
-}
-
-function featurePolygons(f: IndoorFeature): number[][][][] {
-  const g = f.geometry;
-  if (!g) return [];
-  if (g.type === "Polygon") return [g.coordinates as number[][][]];
-  if (g.type === "MultiPolygon") return g.coordinates as number[][][][];
-  return [];
-}
-
-function isObstacleFeature(f: IndoorFeature): boolean {
-  const type = String(f.properties?.type || "");
-  if (WALK_SURFACE_TYPES.has(type)) return false;
-  if (NON_AREA_TYPES.has(type)) return false;
-  return featurePolygons(f).length > 0;
-}
-
-type BBox = { minLng: number; maxLng: number; minLat: number; maxLat: number };
-
-function expandBBox(b: BBox, padM: number): BBox {
-  const pad = metersToDeg(padM);
-  return {
-    minLng: b.minLng - pad,
-    maxLng: b.maxLng + pad,
-    minLat: b.minLat - pad,
-    maxLat: b.maxLat + pad,
-  };
-}
-
-function bboxFromPolygons(polygons: number[][][][]): BBox | null {
-  let minLng = Infinity;
-  let maxLng = -Infinity;
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-  let any = false;
-  for (const poly of polygons) {
-    for (const ring of poly) {
-      for (const c of ring) {
-        any = true;
-        minLng = Math.min(minLng, c[0]);
-        maxLng = Math.max(maxLng, c[0]);
-        minLat = Math.min(minLat, c[1]);
-        maxLat = Math.max(maxLat, c[1]);
-      }
-    }
-  }
-  if (!any) return null;
-  return expandBBox({ minLng, maxLng, minLat, maxLat }, BOUNDS_PAD_M);
-}
-
-function pointInAnyPolygon(
-  lng: number,
-  lat: number,
-  polygons: number[][][][]
-): boolean {
-  for (const poly of polygons) {
-    if (pointInPolygon(lng, lat, poly)) return true;
-  }
-  return false;
-}
-
-/**
- * Free-space graph: walk only inside `walkable` polygons, carving out shop units.
- * Skipped on floors that already have authored walk-corridor lines (stay on those).
- */
-function addFreeSpaceNetwork(graph: Graph, features: IndoorFeature[]): void {
-  const levelsWithLines = new Set<number>();
-  for (const f of features) {
-    const isPath =
-      f.properties?.class === "path" ||
-      f.properties?.type === "routing" ||
-      f.properties?.type === "path-network";
-    if (!isPath) continue;
-    const g = f.geometry;
-    if (g?.type === "LineString" || g?.type === "MultiLineString") {
-      levelsWithLines.add(Number(f.properties?.level ?? 0));
-    }
-  }
-
-  const levels = new Set<number>();
-  for (const f of features) {
-    const lvl = Number(f.properties?.level ?? 0);
-    if (Number.isFinite(lvl)) levels.add(lvl);
-  }
-
-  const cell = metersToDeg(CELL_M);
-  const diag = cell * Math.SQRT2;
-
-  for (const level of levels) {
-    // Corridor lines are the source of truth on this floor — don't mesh beside them
-    if (
-      [...levelsWithLines].some((l) => Math.abs(l - level) < 0.01)
-    ) {
-      continue;
-    }
-    const parents: number[][][][] = [];
-    const blocks: number[][][][] = [];
-    const obstacles: number[][][][] = [];
-
-    for (const f of features) {
-      if (Math.abs(Number(f.properties?.level ?? 0) - level) > 0.01) continue;
-      const type = String(f.properties?.type || "");
-      const polys = featurePolygons(f);
-      if (type === "walkable") {
-        for (const p of polys) parents.push(p);
-      } else if (type === "walkable-block") {
-        for (const p of polys) blocks.push(p);
-      } else if (isObstacleFeature(f)) {
-        for (const p of polys) obstacles.push(p);
-      }
-    }
-
-    if (!parents.length) continue;
-
-    const bbox = bboxFromPolygons(parents);
-    if (!bbox) continue;
-
-    const nx = Math.max(1, Math.ceil((bbox.maxLng - bbox.minLng) / cell));
-    const ny = Math.max(1, Math.ceil((bbox.maxLat - bbox.minLat) / cell));
-    if (nx * ny > 80_000) continue;
-
-    const requireBlocks = blocks.length > 0;
-    const idAt = new Map<string, NodeId>();
-
-    for (let ix = 0; ix < nx; ix++) {
-      for (let iy = 0; iy < ny; iy++) {
-        const lng = bbox.minLng + (ix + 0.5) * cell;
-        const lat = bbox.minLat + (iy + 0.5) * cell;
-        if (!pointInAnyPolygon(lng, lat, parents)) continue;
-        if (requireBlocks && !pointInAnyPolygon(lng, lat, blocks)) continue;
-        if (pointInAnyPolygon(lng, lat, obstacles)) continue;
-        const id = ensureNode(graph, lng, lat, level, "path");
-        idAt.set(`${ix},${iy}`, id);
-      }
-    }
-
-    const neighbor = [
-      [1, 0, cell],
-      [0, 1, cell],
-      [1, 1, diag],
-      [1, -1, diag],
-    ] as const;
-
-    for (const [key, id] of idAt) {
-      const [ixs, iys] = key.split(",");
-      const ix = Number(ixs);
-      const iy = Number(iys);
-      for (const [dx, dy, w] of neighbor) {
-        const other = idAt.get(`${ix + dx},${iy + dy}`);
-        if (other) addEdge(graph, id, other, w);
-      }
-    }
-  }
 }
 
 function densifySegment(
@@ -428,8 +253,6 @@ function bridgeComponents(
 
     let bestClear: { a: NodeId; b: NodeId; dDeg: number; dM: number } | null =
       null;
-    let bestAny: { a: NodeId; b: NodeId; dDeg: number; dM: number } | null =
-      null;
 
     const probeR = Math.ceil(metersToDeg(BRIDGE_M) / cell) + 1;
 
@@ -451,9 +274,6 @@ function bridgeComponents(
             const dM = distM([n.lng, n.lat], [o.lng, o.lat]);
             if (dM > BRIDGE_M) continue;
             const dDeg = dist([n.lng, n.lat], [o.lng, o.lat]);
-            if (!bestAny || dM < bestAny.dM) {
-              bestAny = { a: id, b: otherId, dDeg, dM };
-            }
             if (
               segmentHitsObstacle(
                 [n.lng, n.lat],
@@ -472,13 +292,10 @@ function bridgeComponents(
       }
     }
 
-    // Prefer clear hallway bridges; allow short joins that clip a shop corner
+    // Prefer clear hallway bridges; never bridge through dead zones /
+    // shop interiors (bestClear only).
     const best =
-      bestClear && bestClear.dM <= BRIDGE_M
-        ? bestClear
-        : bestAny && bestAny.dM <= ENDPOINT_LINK_M
-          ? bestAny
-          : null;
+      bestClear && bestClear.dM <= BRIDGE_M ? bestClear : null;
     if (!best) break;
     addEdge(graph, best.a, best.b, best.dDeg * PATH_LINE_BONUS);
     comps = componentsForLevel(graph, level);
@@ -700,6 +517,7 @@ function linkPathJunctions(
 
 function addPathNetwork(graph: Graph, features: IndoorFeature[]): void {
   const obstacles = collectObstacleRings(features);
+  const deadZones = collectDeadZoneRings(features);
 
   for (const f of features) {
     const isPath =
@@ -724,10 +542,20 @@ function addPathNetwork(graph: Graph, features: IndoorFeature[]): void {
         const b = line[i + 1] as [number, number];
         const pts = densifySegment(a, b);
         for (let p = 0; p < pts.length - 1; p++) {
+          const pa = pts[p];
+          const pb = pts[p + 1];
+          // Never put walk graph through dead zones
+          if (
+            segmentHitsObstacle(pa, pb, level, deadZones) ||
+            pointInObstacles(pa[0], pa[1], level, deadZones) ||
+            pointInObstacles(pb[0], pb[1], level, deadZones)
+          ) {
+            continue;
+          }
           const idA = ensureNode(
             graph,
-            pts[p][0],
-            pts[p][1],
+            pa[0],
+            pa[1],
             level,
             "path",
             undefined,
@@ -735,15 +563,14 @@ function addPathNetwork(graph: Graph, features: IndoorFeature[]): void {
           );
           const idB = ensureNode(
             graph,
-            pts[p + 1][0],
-            pts[p + 1][1],
+            pb[0],
+            pb[1],
             level,
             "path",
             undefined,
             true
           );
-          // Authored centerline — keep even if CAD slightly clips a corner
-          addEdge(graph, idA, idB, dist(pts[p], pts[p + 1]) * PATH_LINE_BONUS);
+          addEdge(graph, idA, idB, dist(pa, pb) * PATH_LINE_BONUS);
         }
       }
     }
@@ -884,13 +711,18 @@ function addLevelChangers(graph: Graph, features: IndoorFeature[]): void {
 
 function buildGraph(features: IndoorFeature[]): Graph {
   const graph: Graph = { nodes: new Map(), edges: new Map() };
-  addFreeSpaceNetwork(graph, features);
+  // Routing is corridor centerlines only (path-network) — no free-space walkable mesh
   addPathNetwork(graph, features);
   addLevelChangers(graph, features);
   return graph;
 }
 
-function dijkstra(graph: Graph, start: NodeId, end: NodeId): NodeId[] | null {
+function dijkstra(
+  graph: Graph,
+  start: NodeId,
+  end: NodeId,
+  allowedChanger?: LevelChangerKind | null
+): NodeId[] | null {
   const distMap = new Map<NodeId, number>();
   const prev = new Map<NodeId, NodeId>();
   const pq: { id: NodeId; d: number }[] = [{ id: start, d: 0 }];
@@ -902,6 +734,16 @@ function dijkstra(graph: Graph, start: NodeId, end: NodeId): NodeId[] | null {
     if (cur.id === end) break;
     if (cur.d > (distMap.get(cur.id) ?? Infinity)) continue;
     for (const e of graph.edges.get(cur.id) || []) {
+      if (allowedChanger) {
+        const toNode = graph.nodes.get(e.to);
+        if (
+          toNode?.kind === "changer" &&
+          toNode.changerType &&
+          toNode.changerType !== allowedChanger
+        ) {
+          continue;
+        }
+      }
       const nd = cur.d + e.w;
       if (nd < (distMap.get(e.to) ?? Infinity)) {
         distMap.set(e.to, nd);
@@ -939,12 +781,39 @@ export type RouteStep = {
   changerType?: string;
 };
 
+export type LevelChangerKind = "elevator" | "escalator" | "stairs";
+
+const CHANGER_KIND_ORDER: LevelChangerKind[] = [
+  "elevator",
+  "escalator",
+  "stairs",
+];
+
+/** Types of elevators / escalators / stairs present on the map. */
+export function availableLevelChangerKinds(
+  features: IndoorFeature[]
+): LevelChangerKind[] {
+  const present = new Set<LevelChangerKind>();
+  for (const f of features) {
+    const t = String(f.properties?.type || "");
+    if (t === "elevator" || t === "escalator" || t === "stairs") {
+      present.add(t);
+    }
+  }
+  return CHANGER_KIND_ORDER.filter((k) => present.has(k));
+}
+
 export type RouteResult = {
   geojson: GeoJSON.FeatureCollection;
   steps: RouteStep[];
   levels: number[];
   usedLevelChanger: boolean;
   changerTypes: string[];
+};
+
+export type ComputeRouteOptions = {
+  /** When crossing floors, only use this changer type if set. */
+  preferredChanger?: LevelChangerKind | null;
 };
 
 function closestPointOnSegment(
@@ -1414,6 +1283,25 @@ function collectObstacleRings(features: IndoorFeature[]): ObstacleRing[] {
   return out;
 }
 
+function collectDeadZoneRings(features: IndoorFeature[]): ObstacleRing[] {
+  const out: ObstacleRing[] = [];
+  for (const f of features) {
+    const type = String(f.properties?.type || "");
+    if (!DEAD_ZONE_TYPES.has(type)) continue;
+    const level = Number(f.properties?.level ?? 0);
+    const g = f.geometry;
+    if (!g) continue;
+    if (g.type === "Polygon") {
+      out.push({ level, ring: g.coordinates[0] });
+    } else if (g.type === "MultiPolygon") {
+      for (const poly of g.coordinates) {
+        if (poly[0]) out.push({ level, ring: poly[0] });
+      }
+    }
+  }
+  return out;
+}
+
 function segmentHitsObstacle(
   a: [number, number],
   b: [number, number],
@@ -1421,12 +1309,13 @@ function segmentHitsObstacle(
   obstacles: ObstacleRing[],
   excludeRing?: number[][] | null
 ): boolean {
-  // Mid / quarter samples catch chords that pierce a shop without matching an edge pair
-  const samples: [number, number][] = [
-    [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
-    [(a[0] * 3 + b[0]) / 4, (a[1] * 3 + b[1]) / 4],
-    [(a[0] + b[0] * 3) / 4, (a[1] + b[1] * 3) / 4],
-  ];
+  // Dense samples so wide dead zones / thin corridors cannot slip through
+  const samples: [number, number][] = [];
+  const steps = 8;
+  for (let s = 1; s < steps; s++) {
+    const t = s / steps;
+    samples.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  }
   for (const p of samples) {
     if (pointInObstacles(p[0], p[1], level, obstacles, excludeRing)) return true;
   }
@@ -1652,7 +1541,8 @@ function gateCoord(g: IndoorFeature): [number, number] | null {
 export function computeRoute(
   features: IndoorFeature[],
   from: IndoorFeature,
-  to: IndoorFeature
+  to: IndoorFeature,
+  options?: ComputeRouteOptions
 ): RouteResult | null {
   const graph = getGraph(features);
   const fromDoors = entrancesForFeature(features, from);
@@ -1662,6 +1552,11 @@ export function computeRoute(
 
   const fromLevel = Number(from.properties?.level ?? 0);
   const toLevel = Number(to.properties?.level ?? 0);
+  const crossFloor = Math.abs(fromLevel - toLevel) > 0.01;
+  const allowedChanger =
+    crossFloor && options?.preferredChanger
+      ? options.preferredChanger
+      : null;
 
   type Candidate = {
     route: NodeId[];
@@ -1695,15 +1590,15 @@ export function computeRoute(
       );
       if (!end2) continue;
 
-      let route = dijkstra(graph, start2, end2);
+      let route = dijkstra(graph, start2, end2, allowedChanger);
       if (!route || route.length < 2) {
-        if (Math.abs(fromLevel - toLevel) < 0.01) {
+        if (!crossFloor) {
           bridgeComponents(
             graph,
             fromLevel,
             collectObstacleRings(features)
           );
-          route = dijkstra(graph, start2, end2);
+          route = dijkstra(graph, start2, end2, allowedChanger);
         }
       }
       if (!route || route.length < 2) continue;
@@ -1823,32 +1718,85 @@ export function computeRoute(
   }
 
   const obstacles = collectObstacleRings(features);
-  const usedLine = route.some((id) => graph.nodes.get(id)?.onLine);
   const smoothed = removeBacktracks(cleaned, obstacles);
-  const pulled = usedLine ? smoothed : pullRouteStraight(smoothed, obstacles);
-  const coords = pulled.map((s) => [s.lng, s.lat] as [number, number]);
+  // Always string-pull with obstacle checks so routes cannot cut dead zones
+  const pulled = pullRouteStraight(smoothed, obstacles);
+  const levelList = [...levels].sort((a, b) => a - b);
+  const changerList = [...changerTypes];
 
   return {
-    geojson: {
-      type: "FeatureCollection",
-      features: [
-        {
-          type: "Feature",
-          properties: {
-            type: "route",
-            usedLevelChanger,
-            levels: [...levels],
-            changerTypes: [...changerTypes],
-          },
-          geometry: { type: "LineString", coordinates: coords },
-        },
-      ],
-    },
+    geojson: buildRouteFeatureCollection(pulled, {
+      usedLevelChanger,
+      levels: levelList,
+      changerTypes: changerList,
+    }),
     steps: pulled,
-    levels: [...levels].sort((a, b) => a - b),
+    levels: levelList,
     usedLevelChanger,
-    changerTypes: [...changerTypes],
+    changerTypes: changerList,
   };
+}
+
+/** One LineString per floor leg + a point where the user must change levels. */
+function buildRouteFeatureCollection(
+  steps: RouteStep[],
+  meta: {
+    usedLevelChanger: boolean;
+    levels: number[];
+    changerTypes: string[];
+  },
+): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  if (steps.length === 0) {
+    return { type: "FeatureCollection", features };
+  }
+
+  let leg: RouteStep[] = [steps[0]];
+
+  const flushLeg = (legSteps: RouteStep[]) => {
+    if (legSteps.length === 0) return;
+    const coords = legSteps.map((s) => [s.lng, s.lat] as [number, number]);
+    if (coords.length === 1) coords.push(coords[0]);
+    features.push({
+      type: "Feature",
+      properties: {
+        type: "route",
+        level: legSteps[0].level,
+        usedLevelChanger: meta.usedLevelChanger,
+        levels: meta.levels,
+        changerTypes: meta.changerTypes,
+      },
+      geometry: { type: "LineString", coordinates: coords },
+    });
+  };
+
+  for (let i = 1; i < steps.length; i++) {
+    const prev = steps[i - 1];
+    const cur = steps[i];
+    if (Math.abs(prev.level - cur.level) > 0.01) {
+      flushLeg(leg);
+      features.push({
+        type: "Feature",
+        properties: {
+          type: "route-changer",
+          level: prev.level,
+          toLevel: cur.level,
+          changerType:
+            prev.changerType || cur.changerType || "stairs",
+        },
+        geometry: {
+          type: "Point",
+          coordinates: [prev.lng, prev.lat],
+        },
+      });
+      leg = [cur];
+    } else {
+      leg.push(cur);
+    }
+  }
+  flushLeg(leg);
+
+  return { type: "FeatureCollection", features };
 }
 
 export type RouteFailReason =
@@ -1896,10 +1844,7 @@ export function explainNoRoute(
     return g?.type === "LineString" || g?.type === "MultiLineString";
   });
   if (!hasPaths) {
-    const hasWalkable = features.some(
-      (f) => f.properties?.type === "walkable"
-    );
-    if (!hasWalkable) return "no-corridors";
+    return "no-corridors";
   }
 
   const graph = getGraph(features);
@@ -1941,7 +1886,7 @@ export function noRouteHint(reason: RouteFailReason): string {
     case "disconnected":
       return "From and To gates attach to corridor lines that do not join. Connect the corridors in Map Studio.";
     default:
-      return "No walkable route found. Add gates on both places and connect them with Walk corridor lines.";
+      return "No route found. Add gates on both places and connect them with Walk corridor lines.";
   }
 }
 

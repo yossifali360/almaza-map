@@ -53,11 +53,14 @@ function removeLogo(map: MaplibreMap, featureId: string) {
   const sid = sourceId(featureId);
   if (map.getLayer(lid)) map.removeLayer(lid);
   if (map.getSource(sid)) map.removeSource(sid);
+  logoUrlById.delete(featureId);
 }
+
+const logoUrlById = new Map<string, string>();
 
 /**
  * Georeferenced store logos (MapLibre image sources with lng/lat corners).
- * Zoom does not change map size — unlike symbol icon-size.
+ * Facilities + elevators/escalators/stairs use circular HTML badges instead.
  */
 export async function syncVisitorStoreLogos(
   map: MaplibreMap,
@@ -68,6 +71,14 @@ export async function syncVisitorStoreLogos(
 
   for (const feature of features) {
     const props = (feature.properties ?? {}) as Record<string, unknown>;
+    // Facilities use circular badge markers — not stretched unit logos
+    if (
+      String(props.type || "") === "facilities" ||
+      props.facility_id ||
+      props.facility_icon_url
+    ) {
+      continue;
+    }
     const logoUrl = asLogoUrl(props.logo_url);
     if (!logoUrl) continue;
 
@@ -76,7 +87,7 @@ export async function syncVisitorStoreLogos(
       if (Number.isFinite(fl) && fl !== activeLevel) continue;
     }
 
-    const id = String(props.id ?? feature.id ?? '');
+    const id = String(props.id ?? feature.id ?? "");
     if (!id) continue;
 
     let corners = parseCorners(props.logo_corners);
@@ -87,7 +98,7 @@ export async function syncVisitorStoreLogos(
     if (!corners) {
       const lng = Number(props.logo_lng ?? props.x);
       const lat = Number(props.logo_lat ?? props.y);
-      const size = Number(props.logo_size ?? 0.45);
+      const size = Number(props.logo_size ?? (props.facility_id ? 0.4 : 0.45));
       if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
       corners = fallbackCorners(lng, lat, Number.isFinite(size) ? size : 0.45);
     }
@@ -95,35 +106,42 @@ export async function syncVisitorStoreLogos(
     keep.add(id);
     const sid = sourceId(id);
     const lid = layerId(id);
-    const existing = map.getSource(sid) as { setCoordinates?: (c: LogoCorners) => void } | undefined;
-    if (existing?.setCoordinates) {
+    const existing = map.getSource(sid) as
+      | { setCoordinates?: (c: LogoCorners) => void }
+      | undefined;
+    const sameUrl = logoUrlById.get(id) === logoUrl;
+
+    if (existing?.setCoordinates && sameUrl) {
       existing.setCoordinates(corners);
       if (!map.getLayer(lid)) {
         map.addLayer({
           id: lid,
-          type: 'raster',
+          type: "raster",
           source: sid,
-          paint: { 'raster-opacity': 1, 'raster-fade-duration': 0 },
+          paint: { "raster-opacity": 1, "raster-fade-duration": 0 },
         });
       }
     } else {
+      removeLogo(map, id);
       map.addSource(sid, {
-        type: 'image',
+        type: "image",
         url: logoUrl,
         coordinates: corners,
       });
+      logoUrlById.set(id, logoUrl);
       map.addLayer({
         id: lid,
-        type: 'raster',
+        type: "raster",
         source: sid,
-        paint: { 'raster-opacity': 1, 'raster-fade-duration': 0 },
+        paint: { "raster-opacity": 1, "raster-fade-duration": 0 },
       });
     }
   }
 
   for (const layer of map.getStyle()?.layers ?? []) {
-    if (!layer.id.startsWith('visitor-logo-layer-')) continue;
-    const fid = layer.id.slice('visitor-logo-layer-'.length);
+    if (!layer.id.startsWith("visitor-logo-layer-")) continue;
+    const fid = layer.id.slice("visitor-logo-layer-".length);
     if (!keep.has(fid)) removeLogo(map, fid);
   }
 }
+

@@ -7,14 +7,13 @@
 <div class="card grid">
     <div class="stat"><strong>{{ $places }}</strong><span>Places</span></div>
     <div class="stat"><strong>{{ $floors }}</strong><span>Floors</span></div>
-    <div class="stat"><strong>{{ $amenities }}</strong><span>Amenities</span></div>
     <div class="stat"><strong>{{ $features }}</strong><span>Features</span></div>
     <div class="stat"><strong>{{ $imports }}</strong><span>DXF imports</span></div>
 </div>
 
 <div class="card">
     <h2 style="margin-top:0;font-size:1.1rem">Seed from static files</h2>
-    <p class="muted">Loads <code>public/data</code> (places, floors, amenities, features.geojson) into the database.</p>
+    <p class="muted">Loads <code>public/data</code> (places, floors, features.geojson) into the database.</p>
     <form method="post" action="{{ route('admin.seed') }}" onsubmit="return confirm('Seed / refresh from static data?')">
         @csrf
         <button class="btn" type="submit">Run seed</button>

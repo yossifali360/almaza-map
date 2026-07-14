@@ -1,10 +1,9 @@
-import type { Amenity, Floor, IndoorFeature } from "../lib/types";
-import { amenityTitleFor, featureTitle } from "../lib/filterFeatures";
+import type { Floor, IndoorFeature } from "../lib/types";
+import { featureTitle } from "../lib/filterFeatures";
 import { findFloorByLevel } from "../lib/floors";
 
 type Props = {
   feature: IndoorFeature;
-  amenities: Amenity[];
   floors: Floor[];
   onClose: () => void;
   onStartFromHere: () => void;
@@ -13,14 +12,22 @@ type Props = {
 
 export function PoiDetailPanel({
   feature,
-  amenities: amenitiesList,
   floors,
   onClose,
   onStartFromHere,
   onGoHere,
 }: Props) {
   const title = featureTitle(feature) || "Selected place";
-  const category = amenityTitleFor(feature, amenitiesList);
+  const category =
+    (typeof feature.properties?.category_name === "string" &&
+      feature.properties.category_name) ||
+    (typeof feature.properties?.type === "string"
+      ? feature.properties.type
+      : "");
+  const sub =
+    typeof feature.properties?.subcategory_name === "string"
+      ? feature.properties.subcategory_name
+      : "";
   const floor = findFloorByLevel(floors, Number(feature.properties?.level ?? 0));
 
   return (
@@ -30,8 +37,7 @@ export function PoiDetailPanel({
         <div>
           <h3>{title}</h3>
           <p className="muted">
-            {category}
-            {floor ? ` · ${floor.name}` : ""}
+            {[category, sub, floor?.name].filter(Boolean).join(" · ")}
           </p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">

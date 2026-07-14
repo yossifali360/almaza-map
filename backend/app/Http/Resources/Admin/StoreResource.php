@@ -15,21 +15,23 @@ class StoreResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'group_id' => $this->group_id,
+            'subcategory_id' => $this->subcategory_id,
             'name' => $this->name,
             'title_i18n' => $this->title_i18n,
-            'amenity_id' => $this->amenity_id,
             'logo_path' => $this->logo_path,
             'logo_url' => $this->logo_path
                 ? asset('storage/'.$this->logo_path)
                 : null,
-            'group' => $this->whenLoaded('group', fn () => [
-                'id' => $this->group?->id,
-                'name' => $this->group?->name,
-            ]),
-            'amenity' => $this->whenLoaded('amenity', fn () => [
-                'id' => $this->amenity?->id,
-                'title' => $this->amenity?->title,
+            'subcategory' => $this->whenLoaded('subcategory', fn () => [
+                'id' => $this->subcategory?->id,
+                'name' => $this->subcategory?->name,
+                'category_id' => $this->subcategory?->category_id,
+                'category' => $this->subcategory?->relationLoaded('category')
+                    ? [
+                        'id' => $this->subcategory->category?->id,
+                        'name' => $this->subcategory->category?->name,
+                    ]
+                    : null,
             ]),
         ];
     }

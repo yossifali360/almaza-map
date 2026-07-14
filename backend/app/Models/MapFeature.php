@@ -19,9 +19,9 @@ class MapFeature extends Model
         'level',
         'floor_id',
         'store_id',
+        'facility_id',
         'title',
         'title_i18n',
-        'amenity_id',
         'usecase',
         'visibility',
         'placement_status',
@@ -57,9 +57,9 @@ class MapFeature extends Model
         return $this->belongsTo(Store::class);
     }
 
-    public function amenity(): BelongsTo
+    public function facility(): BelongsTo
     {
-        return $this->belongsTo(Amenity::class, 'amenity_id');
+        return $this->belongsTo(Facility::class);
     }
 
     public function scopePlaced($query)
@@ -86,30 +86,32 @@ class MapFeature extends Model
 
     public function toGeoJsonFeature(): array
     {
-        $this->loadMissing('store.group');
+        $this->loadMissing(['store.subcategory.category', 'facility']);
 
         $logoMeta = is_array($this->metadata['logo'] ?? null) ? $this->metadata['logo'] : [];
         $logoUrl = $this->store?->logo_path ? '/storage/'.$this->store->logo_path : null;
+        $facilityIconUrl = $this->facility?->icon_path ? '/storage/'.$this->facility->icon_path : null;
+        // Linked facility icons show on the map like store logos
+        if (! $logoUrl && $facilityIconUrl) {
+            $logoUrl = $facilityIconUrl;
+        }
         $logoCorners = null;
         if (isset($logoMeta['corners']) && is_array($logoMeta['corners']) && count($logoMeta['corners']) === 4) {
             $logoCorners = $logoMeta['corners'];
         }
 
+        // Feature type is the source of truth (Map Studio). Groups no longer override.
         $type = (string) ($this->type ?: 'shop');
-        $group = $this->store?->group;
-        $isElevator = (bool) ($group?->is_elevator);
-        $isStairs = (bool) ($group?->is_stairs);
-        $isEscalator = (bool) ($group?->is_escalator);
-        // Don't rewrite structural types from group flags
-        if (! in_array($type, ['walkable', 'path-network', 'routing', 'poi', 'floor', 'gate'], true)) {
-            if ($isElevator) {
-                $type = 'elevator';
-            } elseif ($isStairs) {
-                $type = 'stairs';
-            } elseif ($isEscalator) {
-                $type = 'escalator';
-            }
-        }
+        $isElevator = $type === 'elevator';
+        $isStairs = $type === 'stairs';
+        $isEscalator = $type === 'escalator';
+        $color = in_array($type, ['elevator', 'escalator', 'stairs'], true)
+            ? '#64748B'
+            : ($type === 'dead-zone' ? '#0A0A0A' : '#00C1D5');
+
+        $title = $this->title
+            ?: $this->store?->name
+            ?: $this->facility?->name;
 
         $properties = array_filter([
             'id' => $this->id,
@@ -119,12 +121,16 @@ class MapFeature extends Model
             'floor_id' => $this->floor_id,
             'store_id' => $this->store_id,
             'store_name' => $this->store?->name,
-            'group_id' => $this->store?->group_id,
-            'group_name' => $group?->name,
-            'color' => $group?->color ?: '#00C1D5',
-            'title' => $this->title ?: $this->store?->name,
+            'facility_id' => $this->facility_id,
+            'facility_name' => $this->facility?->name,
+            'facility_icon_url' => $facilityIconUrl,
+            'subcategory_id' => $this->store?->subcategory_id,
+            'category_id' => $this->store?->subcategory?->category_id,
+            'subcategory_name' => $this->store?->subcategory?->name,
+            'category_name' => $this->store?->subcategory?->category?->name,
+            'color' => $color,
+            'title' => $title,
             'title_i18n' => $this->title_i18n,
-            'amenity' => $this->amenity_id ?: $this->store?->amenity_id,
             'usecase' => $this->usecase,
             'visibility' => $this->visibility,
             'placement_status' => $this->placement_status,

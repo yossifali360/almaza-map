@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Amenity;
 use App\Models\Group;
 use App\Models\Store;
 use Illuminate\Http\RedirectResponse;
@@ -26,7 +25,6 @@ class StoreController extends Controller
         return view('admin.stores.form', [
             'store' => new Store,
             'groups' => Group::orderBy('sort_order')->orderBy('name')->get(),
-            'amenities' => Amenity::orderBy('title')->get(),
         ]);
     }
 
@@ -55,7 +53,6 @@ class StoreController extends Controller
         return view('admin.stores.form', [
             'store' => $store,
             'groups' => Group::orderBy('sort_order')->orderBy('name')->get(),
-            'amenities' => Amenity::orderBy('title')->get(),
         ]);
     }
 
@@ -93,7 +90,6 @@ class StoreController extends Controller
         $data = $request->validate([
             'group_id' => 'required|exists:groups,id',
             'name' => 'required|string|max:191',
-            'amenity_id' => 'nullable|string|exists:amenities,id',
             'title_i18n_json' => 'nullable|string',
             'logo' => 'nullable|image|max:2048',
         ]);
@@ -106,7 +102,6 @@ class StoreController extends Controller
         return [
             'group_id' => $data['group_id'],
             'name' => $data['name'],
-            'amenity_id' => $data['amenity_id'] ?? null,
             'title_i18n' => $titleI18n,
         ];
     }

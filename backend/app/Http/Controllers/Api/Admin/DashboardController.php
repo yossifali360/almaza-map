@@ -5,10 +5,8 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Amenity;
-use App\Models\DxfImport;
+use App\Models\Facility;
 use App\Models\Floor;
-use App\Models\Group;
 use App\Models\MapFeature;
 use App\Models\Place;
 use App\Models\Store;
@@ -22,11 +20,9 @@ class DashboardController extends Controller
         return response()->json([
             'places' => Place::count(),
             'floors' => Floor::count(),
-            'amenities' => Amenity::count(),
-            'groups' => Group::count(),
+            'facilities' => Facility::count(),
             'stores' => Store::count(),
             'features' => MapFeature::count(),
-            'imports' => DxfImport::count(),
         ]);
     }
 
