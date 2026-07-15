@@ -41,6 +41,28 @@ Data comes live from the API (`places`, `floors`, `categories`, `features`) — 
 
 Operators change geometry and catalogs in the admin app; the visitor map picks them up from the API after refresh.
 
+### What must exist to **render** the visitor map
+
+The frontend loads exactly four public endpoints (`src/lib/loadData.ts`):
+
+| API | Minimum needed |
+|-----|----------------|
+| `GET /api/v1/places` | ≥1 place with `location.{lat,lng}` (map center) |
+| `GET /api/v1/floors` | floors with `level` + `name` |
+| `GET /api/v1/categories` | category tree (subcategories) for the side menu |
+| `GET /api/v1/features` | placed FeatureCollection — polygons/lines/points with `geometry`, `type`, `level` |
+
+Extra props enrich UI/routing: `store_id`, logos, `facility_*`, `path-network` + `gate`, changers + `pair_code`, `dead-zone`.  
+Exact JSON and field lists: [BACKEND-API.md](./BACKEND-API.md) **§5** / **§5.6**.
+
+### How operators **edit** the map
+
+1. Admin CRUD for place / floors / catalog (shops, facilities).  
+2. **Map Studio** — draw GeoJSON on the floor → `POST`/`PUT` `/api/v1/admin/studio/features` with `geometry` + `x`/`y` (lng/lat) + `level`.  
+3. Wire `store_id` / `facility_id` / gates / `pair_code` as needed.  
+
+API sequence: [BACKEND-API.md](./BACKEND-API.md) **§7.0**. Draw UX detail: [FEATURE-PLACEMENT-PLAN.md](./FEATURE-PLACEMENT-PLAN.md).
+
 ---
 
 ## How wayfinding works (product view)

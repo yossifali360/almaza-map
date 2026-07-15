@@ -599,6 +599,42 @@ Each feature = `MapFeature::toGeoJsonFeature()` (same as Studio).
 
 ---
 
+### 5.6 What the visitor needs to **render** the map
+
+Loader: `src/lib/loadData.ts` — four parallel GETs, no static FeatureCollection fallback.
+
+| Must return | Used for |
+|-------------|----------|
+| `GET /places` → ≥1 place with `location.{lat,lng}` | Map center / jumpTo |
+| `GET /floors` → `id`, `level`, `name` (+ optional anchors) | Floor switcher; filter features by `level` |
+| `GET /categories` → nested `subcategories` | Side menu Category → Sub |
+| `GET /features` → placed FeatureCollection | Extrusions, logos, facilities, corridors, routing |
+
+**Render / interaction keys on each feature** (`properties` — sparse OK):
+
+| Need | Keys |
+|------|------|
+| Draw unit | `geometry`, `type`, `level`, `color` |
+| Floor filter | `level` (== active floor) |
+| Shop label / menu | `title` / `store_name`, `store_id`, `subcategory_id`, `category_id` (+ names) |
+| Logo on roof | `logo_url`, `logo_lng`, `logo_lat`, `logo_size`, optional `logo_corners` / `metadata.logo` |
+| Facility badge | `facility_id`, `facility_icon_url` (or `logo_url`) |
+| Directions | `path-network` lines + `gate` points (`host_feature_id`); changers + `pair_code` |
+| Block shortcuts | `type: dead-zone` polygons |
+
+**Not required from the public API for first paint:** admin Resources, Studio context, seed, overlay.
+
+**Catalog shops are not inlined in `/categories`.** The menu joins stores via feature `store_id` / subcategory / category props on the FeatureCollection.
+
+**Minimum happy path to see a 3D unit**
+
+1. Place with center.  
+2. Floor with `level` (e.g. `0`).  
+3. Category + subcategory + store (optional for extrusion; needed for side-menu shop entry).  
+4. Placed feature: `type: shop`, matching `level`, closed WGS84 Polygon `geometry`, optional `store_id` + logo metadata.
+
+---
+
 ## 6. Admin API (CRUD SPA)
 
 Base: `/api/v1/admin` — **token auth** (§1).  
@@ -971,6 +1007,50 @@ Client + types: `admin/src/modules/studio/api.ts` (`StudioContext`).
 
 Studio returns **bare JSON** (no `{ data }` wrapper) for context and GeoJSON.
 
+### 7.0 How operators **edit** the map (API sequence)
+
+UI: Admin → **Map Studio** (`/studio`). Detailed draw tools: [FEATURE-PLACEMENT-PLAN.md](./FEATURE-PLACEMENT-PLAN.md).
+
+```text
+1. Login          POST /admin/login  { token } → store Bearer / X-Admin-Token
+2. Boot map       GET  /admin/studio/context
+                  → place.lng/lat (or location) center + floors + store/facility dropdowns
+3. Pick floor     (client) floor_id + level
+4. Load layer     GET  /admin/studio/features?floor_id=&placed_only=1
+                  → FeatureCollection for that floor
+5. Draw / edit    TerraDraw on MapLibre → GeoJSON geometry in [lng, lat]
+6. Persist new    POST /admin/studio/features
+                  body: type, floor_id, level, geometry, x, y, store_id?, facility_id?,
+                        metadata?, properties_extra?  → 201 GeoJSON Feature
+7. Persist edit   PUT  /admin/studio/features/{id}  → 200 GeoJSON Feature
+8. Delete         DELETE /admin/studio/features/{id} → { ok: true }
+```
+
+**Coordinate keys when saving**
+
+| Field | Meaning |
+|-------|---------|
+| `geometry` | Full Polygon / LineString / Point — **source of truth** |
+| `x`, `y` | Center / pin = **longitude**, **latitude** (same CRS as GeoJSON) |
+| `level` | Floor Z index — must match `floors.level` |
+| `floor_id` | Floor row UUID |
+| `placement_status` | Auto `placed` when geometry present |
+
+**Linking catalogs while editing**
+
+| Object | Set on feature |
+|--------|----------------|
+| Shop brand / menu | `store_id` (from context `stores` or `GET /admin/stores`) |
+| Facility | `facility_id` (from context `facilities`) |
+| Gate → unit | `properties_extra.host_feature_id` |
+| Escalator / elevator / stairs pair | `properties_extra.pair_code` (same string both floors) |
+
+Catalog CRUD (name, logo, icon) stays on admin Resources (§6) — Studio only **links** ids onto geometry.
+
+**After save:** visitor hard-refresh loads updated `GET /api/v1/features` (same `toGeoJsonFeature` properties).
+
+---
+
 ### 7.1 `GET /studio/context`
 
 ```json
@@ -1141,7 +1221,7 @@ Example upload response:
 
 ### Minimum viable contract (another stack)
 
-1. `GET /api/v1/places` — â‰¥1 place with `location.{lat,lng}`  
+1. `GET /api/v1/places` — ≥1 place with `location.{lat,lng}`  
 2. `GET /api/v1/floors` — numeric `level` + `name`  
 3. `GET /api/v1/categories` — nested `subcategories`  
 4. `GET /api/v1/features` — placed FeatureCollection, WGS84 `[lng,lat]`  
@@ -1200,3 +1280,18 @@ Example upload response:
 | Studio features GET | FeatureCollection |
 | Studio POST/PUT | GeoJSON Feature |
 | Studio DELETE | `{ ok: true }` |
+
+---
+
+## 14. Where to look (coverage map)
+
+| Question | Section / doc |
+|----------|----------------|
+| Database tables & keys (`x`/`y`/`level`/`geometry`) | §2–§3 |
+| Public API shapes (render the visitor map) | §5, especially **§5.6** |
+| Admin CRUD shapes | §6 |
+| How Studio edits / saves geometry (API flow) | **§7.0** + §7.1–§7.5 |
+| Auth token | §1, §6.1 |
+| Product story / X·Y·Z narrative | [FEATURE-MALL-MAP.md](./FEATURE-MALL-MAP.md) |
+| Studio mouse → draw tools UX | [FEATURE-PLACEMENT-PLAN.md](./FEATURE-PLACEMENT-PLAN.md) |
+| Corridor + Dijkstra behavior | [WALKABLE-AREAS.md](./WALKABLE-AREAS.md), `src/lib/routing.ts` |
