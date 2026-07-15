@@ -14,7 +14,7 @@ It covers **database tables**, **relations**, **enums / conventions**, **exact H
 Local backend base URL: `http://localhost:8000`  
 Visitor Vite proxies `/api` → backend. Admin speaks to `/api/v1/admin/*`.
 
-Related: [FEATURE-MALL-MAP.md](./FEATURE-MALL-MAP.md) (product overview + X/Y/Z), [FEATURE-PLACEMENT-PLAN.md](./FEATURE-PLACEMENT-PLAN.md) (Studio draw UX detail), [CLIENT-MAP-FORMAT.md](./CLIENT-MAP-FORMAT.md), [WALKABLE-AREAS.md](./WALKABLE-AREAS.md) (corridor-only routing).
+Related: [FEATURE-MALL-MAP.md](./FEATURE-MALL-MAP.md) (product overview + X/Y/Z), [FRONTEND-AND-ADMIN.md](./FRONTEND-AND-ADMIN.md) (visitor + admin FE guide), [FEATURE-PLACEMENT-PLAN.md](./FEATURE-PLACEMENT-PLAN.md) (Studio draw UX detail), [CLIENT-MAP-FORMAT.md](./CLIENT-MAP-FORMAT.md), [WALKABLE-AREAS.md](./WALKABLE-AREAS.md) (corridor-only routing).
 
 ---
 
@@ -1292,6 +1292,7 @@ Example upload response:
 | Admin CRUD shapes | §6 |
 | How Studio edits / saves geometry (API flow) | **§7.0** + §7.1–§7.5 |
 | Auth token | §1, §6.1 |
+| **Visitor + Admin frontend guide (all FE needs)** | [FRONTEND-AND-ADMIN.md](./FRONTEND-AND-ADMIN.md) |
 | Product story / X·Y·Z narrative | [FEATURE-MALL-MAP.md](./FEATURE-MALL-MAP.md) |
 | Studio mouse → draw tools UX | [FEATURE-PLACEMENT-PLAN.md](./FEATURE-PLACEMENT-PLAN.md) |
 | Corridor + Dijkstra behavior | [WALKABLE-AREAS.md](./WALKABLE-AREAS.md), `src/lib/routing.ts` |

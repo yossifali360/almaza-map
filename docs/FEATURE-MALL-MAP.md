@@ -6,6 +6,7 @@
 
 | Need | Doc |
 |------|-----|
+| **Visitor + Admin FE guide** | [FRONTEND-AND-ADMIN.md](./FRONTEND-AND-ADMIN.md) |
 | HTTP / DB contracts | [BACKEND-API.md](./BACKEND-API.md) |
 | How Studio geometry is saved | [FEATURE-PLACEMENT-PLAN.md](./FEATURE-PLACEMENT-PLAN.md) |
 | Corridor routing rules | [WALKABLE-AREAS.md](./WALKABLE-AREAS.md) |
