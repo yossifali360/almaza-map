@@ -1,4 +1,4 @@
-export type Tool = 'select' | 'point' | 'polygon' | 'line' | 'gate'
+export type Tool = 'select' | 'point' | 'polygon' | 'curve' | 'line' | 'walk-curve' | 'gate'
 
 export type StudioMeta = {
   level: number
@@ -47,8 +47,14 @@ export const STUDIO_TOOLS: { id: Tool; label: string }[] = [
   { id: 'gate', label: 'Gate' },
   { id: 'point', label: 'Point' },
   { id: 'polygon', label: 'Polygon' },
+  { id: 'curve', label: 'Curve' },
   { id: 'line', label: 'Walk corridor' },
+  { id: 'walk-curve', label: 'Walk curve' },
 ]
+
+export function isBezierTool(t: Tool): boolean {
+  return t === 'curve' || t === 'walk-curve'
+}
 
 /** Pixel distance to first vertex to close a polygon. */
 export const CLOSE_PX = 14

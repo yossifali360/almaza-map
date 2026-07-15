@@ -18,6 +18,7 @@ export type StudioMapPaneProps = {
   logoEditing: boolean
   logoDraft: LogoDraft | null
   onLogoCornersChange: (corners: LogoCorners) => void
+  floatTip?: { text: string; x: number; y: number } | null
 }
 
 export function StudioMapPane({
@@ -34,6 +35,7 @@ export function StudioMapPane({
   logoEditing,
   logoDraft,
   onLogoCornersChange,
+  floatTip = null,
 }: StudioMapPaneProps) {
   return (
     <div
@@ -42,6 +44,14 @@ export function StudioMapPane({
       }`}
     >
       <div ref={mapRef} className="h-full w-full min-h-[420px]" />
+      {floatTip && (
+        <div
+          className="pointer-events-none absolute z-10 max-w-[240px] rounded-md border border-[#fbb03b] bg-[rgba(15,15,18,0.92)] px-2.5 py-1.5 text-xs text-white leading-snug shadow-lg"
+          style={{ left: floatTip.x, top: floatTip.y, transform: 'translate(12px, 12px)' }}
+        >
+          {floatTip.text}
+        </div>
+      )}
       <MapTraceOverlay
         map={mapInstance}
         file={overlayFile}

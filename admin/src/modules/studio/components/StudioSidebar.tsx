@@ -304,7 +304,8 @@ export function StudioSidebar({
       />
       {corridorCount === 0 && (
         <p className="muted text-sm m-0 rounded-lg border border-dashed border-[var(--border)] p-3">
-          No walk corridors on this floor yet. Draw with <strong>Walk corridor</strong>.
+          No walk corridors on this floor yet. Draw with <strong>Walk corridor</strong> or{' '}
+          <strong>Walk curve</strong>.
         </p>
       )}
       {selectedServerId && (

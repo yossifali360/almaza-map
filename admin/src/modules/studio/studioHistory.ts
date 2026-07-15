@@ -1,8 +1,10 @@
 import { deleteStudioFeature, saveStudioFeature } from './api'
+import type { CurveNode } from './curveMath'
 
 export type StudioHistorySnap = {
   draftFeatures: GeoJSON.Feature[]
   features: GeoJSON.Feature[]
+  curveNodes?: CurveNode[]
 }
 
 const MAX = 60

@@ -29,6 +29,13 @@ import {
   type LogoDraft,
   type LogoStoreLookup,
 } from './logos'
+import {
+  describeCurveNodes,
+  mirror,
+  tessellateNodes,
+  type CurveNode,
+} from './curveMath'
+import { emptyFc } from './mapStyle'
 import { StudioHistory, reconcileFeatures, type StudioHistorySnap } from './studioHistory'
 import { buildLevelChangerSteps } from './levelChangerMesh'
 import { StudioSidebar } from './components/StudioSidebar'
@@ -36,12 +43,30 @@ import { StudioMapPane } from './components/StudioMapPane'
 import { StudioPageChrome } from './components/StudioPageChrome'
 import { useStudioMapBoot } from './hooks/useStudioMapBoot'
 import { useStudioSpacePan } from './hooks/useStudioSpacePan'
-import { HIT_LAYERS, isCorridorFeature, isLevelChangerType, type Tool } from './types'
+import {
+  CLOSE_PX,
+  HIT_LAYERS,
+  isBezierTool,
+  isCorridorFeature,
+  isLevelChangerType,
+  type Tool,
+} from './types'
+
+function pixelDist(
+  map: MapLibreMap,
+  a: [number, number],
+  b: [number, number],
+): number {
+  const pa = map.project({ lng: a[0], lat: a[1] })
+  const pb = map.project({ lng: b[0], lat: b[1] })
+  return Math.hypot(pa.x - pb.x, pa.y - pb.y)
+}
 
 export function MapStudioPage() {
   const mapRef = useRef<HTMLDivElement>(null)
   const mapObj = useRef<MapLibreMap | null>(null)
   const drawRef = useRef<TerraDraw | null>(null)
+  const curveNodes = useRef<CurveNode[]>([])
   /** Hold Space + drag to pan without leaving the draw tool. */
   const spacePanRef = useRef(false)
   const savingRef = useRef(false)
@@ -76,6 +101,7 @@ export function MapStudioPage() {
   const [facilityId, setFacilityId] = useState('')
   const [title, setTitle] = useState('')
   const [help, setHelp] = useState('Select a tool and draw on the map.')
+  const [floatTip, setFloatTip] = useState<{ text: string; x: number; y: number } | null>(null)
   const [overlayFile, setOverlayFile] = useState<File | null>(null)
   const [overlayOpacity, setOverlayOpacity] = useState(55)
   const [adjustOverlay, setAdjustOverlay] = useState(false)
@@ -106,6 +132,7 @@ export function MapStudioPage() {
     return {
       draftFeatures: draft,
       features: JSON.parse(JSON.stringify(featuresRef.current)) as GeoJSON.Feature[],
+      curveNodes: JSON.parse(JSON.stringify(curveNodes.current)) as CurveNode[],
     }
   }
 
@@ -126,6 +153,9 @@ export function MapStudioPage() {
     savingRef.current = true
     try {
       const previous = featuresRef.current
+
+      curveNodes.current = JSON.parse(JSON.stringify(snap.curveNodes || [])) as CurveNode[]
+      syncCurvePreview()
 
       draw.clear()
       if (snap.draftFeatures.length) {
@@ -359,6 +389,10 @@ export function MapStudioPage() {
   useEffect(() => {
     const draw = drawRef.current
     if (!draw) return
+    // Switching tools clears an in-progress Bézier draft
+    curveNodes.current = []
+    syncCurvePreview()
+    setFloatTip(null)
     if (tool === 'gate') {
       draw.setMode('static')
       setHelp(
@@ -366,14 +400,27 @@ export function MapStudioPage() {
       )
       return
     }
-    const modeMap: Record<Exclude<Tool, 'gate'>, string> = {
+    if (isBezierTool(tool)) {
+      draw.setMode('static')
+      if (tool === 'curve') {
+        setHelp(
+          'Curve (closed shape): click anchors · Alt+drag handles · click cyan first point or Enter to close · saves as Object type (like Polygon)',
+        )
+      } else {
+        setHelp(
+          'Walk curve (corridor): click anchors · Alt+drag handles · Enter finishes · saves path-network centerline',
+        )
+      }
+      return
+    }
+    const modeMap: Record<'select' | 'point' | 'polygon' | 'line', string> = {
       // static so map click can hit saved corridors / shapes
       select: 'static',
       point: 'point',
       polygon: 'polygon',
       line: 'linestring',
     }
-    draw.setMode(modeMap[tool as Exclude<Tool, 'gate'>])
+    draw.setMode(modeMap[tool as Exclude<Tool, 'gate' | 'curve' | 'walk-curve'>])
     if (tool === 'select') {
       setHelp('Select: click a walk corridor (dashed line) or shape, then Delete / Backspace')
     } else if (tool === 'polygon') {
@@ -710,11 +757,231 @@ export function MapStudioPage() {
       ) {
         e.preventDefault()
         void onDeleteSelected()
+        return
+      }
+
+      if (!isBezierTool(tool) || typing) return
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        if (tool === 'curve') {
+          if (curveNodes.current.length >= 3) void finishCurveClosed()
+          else setHelp('Need 3+ points to close a curve shape')
+        } else if (curveNodes.current.length >= 2) {
+          void finishWalkCurve()
+        } else {
+          setHelp('Need 2+ points for a walk curve')
+        }
+      }
+      if (e.key === 'Escape') {
+        pushHistory()
+        curveNodes.current = []
+        syncCurvePreview()
+        setFloatTip(null)
+      }
+      if (e.key === 'Backspace' && curveNodes.current.length) {
+        e.preventDefault()
+        pushHistory()
+        curveNodes.current.pop()
+        syncCurvePreview()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [tool, selectedServerId, selectedType])
+
+  function syncCurvePreview() {
+    const map = mapObj.current
+    if (!map) return
+    const nodes = curveNodes.current
+    const toolNow = toolRef.current
+    let coords = tessellateNodes(nodes, 16)
+    // Closed-ring preview for Curve (like polygon)
+    if (toolNow === 'curve' && nodes.length >= 3 && coords.length >= 2) {
+      const first = coords[0]
+      const last = coords[coords.length - 1]
+      if (first[0] !== last[0] || first[1] !== last[1]) {
+        coords = [...coords, [first[0], first[1]]]
+      }
+    }
+    const preview = map.getSource('curve-preview') as maplibregl.GeoJSONSource | undefined
+    const handles = map.getSource('curve-handles') as maplibregl.GeoJSONSource | undefined
+    if (!isBezierTool(toolNow) || !nodes.length) {
+      preview?.setData(emptyFc())
+      handles?.setData(emptyFc())
+      return
+    }
+    preview?.setData({
+      type: 'FeatureCollection',
+      features:
+        coords.length >= 2
+          ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } }]
+          : [],
+    })
+    const hf: GeoJSON.Feature[] = []
+    nodes.forEach((n, i) => {
+      hf.push({
+        type: 'Feature',
+        properties: {
+          kind: 'anchor',
+          i,
+          closeTarget: toolNow === 'curve' && nodes.length >= 3 && i === 0 ? 1 : 0,
+        },
+        geometry: { type: 'Point', coordinates: n.coord },
+      })
+      if (n.handleIn) {
+        hf.push({
+          type: 'Feature',
+          properties: { kind: 'arm' },
+          geometry: { type: 'LineString', coordinates: [n.coord, n.handleIn] },
+        })
+        hf.push({
+          type: 'Feature',
+          properties: { kind: 'knob' },
+          geometry: { type: 'Point', coordinates: n.handleIn },
+        })
+      }
+      if (n.handleOut) {
+        hf.push({
+          type: 'Feature',
+          properties: { kind: 'arm' },
+          geometry: { type: 'LineString', coordinates: [n.coord, n.handleOut] },
+        })
+        hf.push({
+          type: 'Feature',
+          properties: { kind: 'knob' },
+          geometry: { type: 'Point', coordinates: n.handleOut },
+        })
+      }
+    })
+    handles?.setData({ type: 'FeatureCollection', features: hf })
+    if (nodes.length >= 2) {
+      const desc = describeCurveNodes(nodes)
+      setFloatTip((prev) =>
+        desc.tip ? { text: desc.tip, x: prev?.x ?? 16, y: prev?.y ?? 16 } : null,
+      )
+    } else {
+      setFloatTip(null)
+    }
+  }
+
+  useEffect(() => {
+    const map = mapInstance
+    if (!map) return
+    if (!isBezierTool(tool)) return
+
+    const canvas = map.getCanvas()
+    let curveDragging = false
+    let curveDragIndex = -1
+    let activePointerId: number | null = null
+
+    const clientToLngLat = (clientX: number, clientY: number): [number, number] => {
+      const rect = canvas.getBoundingClientRect()
+      const point = new maplibregl.Point(clientX - rect.left, clientY - rect.top)
+      const ll = map.unproject(point)
+      return [ll.lng, ll.lat]
+    }
+
+    const updateHandle = (clientX: number, clientY: number) => {
+      if (!curveDragging || curveDragIndex < 0) return
+      const node = curveNodes.current[curveDragIndex]
+      if (!node) return
+      const handle = clientToLngLat(clientX, clientY)
+      node.handleOut = handle
+      node.handleIn = mirror(node.coord, handle)
+      syncCurvePreview()
+      if (curveNodes.current.length >= 2) {
+        const rect = canvas.getBoundingClientRect()
+        const desc = describeCurveNodes(curveNodes.current)
+        if (desc.tip) {
+          setFloatTip({
+            text: desc.tip,
+            x: clientX - rect.left,
+            y: clientY - rect.top,
+          })
+        }
+      }
+    }
+
+    const endDrag = () => {
+      if (!curveDragging) return
+      curveDragging = false
+      curveDragIndex = -1
+      if (activePointerId != null) {
+        try {
+          canvas.releasePointerCapture(activePointerId)
+        } catch {
+          /* ignore */
+        }
+        activePointerId = null
+      }
+      window.removeEventListener('pointermove', onWinMove)
+      window.removeEventListener('pointerup', onWinUp)
+      window.removeEventListener('pointercancel', onWinUp)
+    }
+
+    const onWinMove = (e: PointerEvent) => {
+      if (!curveDragging) return
+      e.preventDefault()
+      updateHandle(e.clientX, e.clientY)
+    }
+
+    const onWinUp = (e: PointerEvent) => {
+      if (!curveDragging) return
+      if (activePointerId != null && e.pointerId !== activePointerId) return
+      updateHandle(e.clientX, e.clientY)
+      endDrag()
+    }
+
+    const onDown = (e: maplibregl.MapMouseEvent) => {
+      if (e.originalEvent.button !== 0) return
+      if (spacePanRef.current || adjustOverlay) return
+      if (!isBezierTool(toolRef.current)) return
+      e.preventDefault()
+      const coord: [number, number] = [e.lngLat.lng, e.lngLat.lat]
+      const alt = e.originalEvent.altKey || e.originalEvent.metaKey
+      const t = toolRef.current
+
+      // Curve: click near first point (≥3) → close as polygon
+      if (t === 'curve' && !alt && curveNodes.current.length >= 3) {
+        const first = curveNodes.current[0].coord
+        if (pixelDist(map, first, coord) <= CLOSE_PX) {
+          void finishCurveClosed()
+          return
+        }
+      }
+
+      if (alt) {
+        pushHistory()
+        curveNodes.current.push({ coord, handleIn: null, handleOut: [...coord] })
+        curveDragging = true
+        curveDragIndex = curveNodes.current.length - 1
+        const pe = e.originalEvent as PointerEvent
+        activePointerId = typeof pe.pointerId === 'number' ? pe.pointerId : 1
+        try {
+          canvas.setPointerCapture(activePointerId)
+        } catch {
+          /* ignore */
+        }
+        window.addEventListener('pointermove', onWinMove, { passive: false })
+        window.addEventListener('pointerup', onWinUp)
+        window.addEventListener('pointercancel', onWinUp)
+      } else {
+        pushHistory()
+        if (curveNodes.current.length >= 2) {
+          const prev = curveNodes.current[curveNodes.current.length - 1]
+          if (prev.handleOut) prev.handleOut = null
+        }
+        curveNodes.current.push({ coord, handleIn: null, handleOut: null })
+      }
+      syncCurvePreview()
+    }
+
+    map.on('mousedown', onDown)
+    return () => {
+      endDrag()
+      map.off('mousedown', onDown)
+    }
+  }, [tool, adjustOverlay, mapInstance])
 
   async function persistGeometry(
     geometry: GeoJSON.Geometry,
@@ -849,7 +1116,92 @@ export function MapStudioPage() {
     return saved
   }
 
+  async function finishWalkCurve() {
+    if (savingRef.current) return
+    if (curveNodes.current.length < 2) {
+      setHelp('Need 2+ points for a walk curve')
+      return
+    }
+    const coordinates = tessellateNodes(curveNodes.current, 12)
+    if (coordinates.length < 2) return
+
+    curveNodes.current = []
+    syncCurvePreview()
+    setFloatTip(null)
+    savingRef.current = true
+    try {
+      await persistGeometry(
+        { type: 'LineString', coordinates },
+        {
+          clearOverlay: false,
+          clearTitle: true,
+          type: 'path-network',
+          stayOnTool: true,
+          select: false,
+        },
+      )
+      pushHistory()
+      setHelp('Walk curve saved. Click to start the next corridor curve.')
+    } catch {
+      setHelp('Save failed — try again.')
+    } finally {
+      savingRef.current = false
+    }
+  }
+
+  async function finishCurveClosed() {
+    if (savingRef.current) return
+    if (curveNodes.current.length < 3) {
+      setHelp('Need 3+ points to close a curve shape')
+      return
+    }
+    const coordinates = tessellateNodes(curveNodes.current, 12)
+    if (coordinates.length < 3) return
+    const ring: [number, number][] = coordinates.map((c) => [c[0], c[1]])
+    const a = ring[0]
+    const b = ring[ring.length - 1]
+    if (a[0] !== b[0] || a[1] !== b[1]) ring.push([a[0], a[1]])
+
+    curveNodes.current = []
+    syncCurvePreview()
+    setFloatTip(null)
+    savingRef.current = true
+    try {
+      await persistGeometry(
+        { type: 'Polygon', coordinates: [ring] },
+        {
+          clearOverlay: false,
+          clearTitle: true,
+          stayOnTool: true,
+          select: false,
+        },
+      )
+      pushHistory()
+      setHelp('Curve shape saved. Click to start the next curved polygon.')
+    } catch {
+      setHelp('Save failed — try again.')
+    } finally {
+      savingRef.current = false
+    }
+  }
+
   async function onSave() {
+    if (tool === 'curve' && curveNodes.current.length >= 3) {
+      await finishCurveClosed()
+      return
+    }
+    if (tool === 'walk-curve' && curveNodes.current.length >= 2) {
+      await finishWalkCurve()
+      return
+    }
+    if (isBezierTool(tool) && curveNodes.current.length > 0) {
+      setHelp(
+        tool === 'curve'
+          ? 'Need 3+ points, then close (cyan first point or Enter).'
+          : 'Need 2+ points, then Enter to finish the walk curve.',
+      )
+      return
+    }
     const draw = drawRef.current
     const feats = (draw?.getSnapshot() || []).filter((f) => f.geometry)
     if (!feats.length) {
@@ -1208,6 +1560,9 @@ export function MapStudioPage() {
   function handleClearDraft() {
     pushHistory()
     drawRef.current?.clear()
+    curveNodes.current = []
+    syncCurvePreview()
+    setFloatTip(null)
     pushHistory()
   }
 
@@ -1301,6 +1656,7 @@ export function MapStudioPage() {
       logoEditing={logoEditing}
       logoDraft={logoDraft}
       onLogoCornersChange={onLogoCornersChange}
+      floatTip={floatTip}
     />
   )
 

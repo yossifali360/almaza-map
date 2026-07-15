@@ -127,7 +127,7 @@ Object **type** in Map Studio is the **map role**, not the catalog category (Sho
 ## 5. How we draw in Map Studio (step by step)
 
 **UI:** Admin → Map Studio (`admin/src/modules/studio/MapStudioPage.tsx`)  
-**Tools:** TerraDraw + custom curve / gate tools (`geometry.ts`)
+**Tools:** TerraDraw + custom Walk curve / gate tools (`curveMath.ts`, `geometry.ts`)
 
 ### 5.1 Prepare
 
@@ -140,10 +140,10 @@ Object **type** in Map Studio is the **map role**, not the catalog category (Sho
 | Tool | Resulting GeoJSON |
 |------|-------------------|
 | Polygon | `Polygon` ring of `[lng, lat]` |
-| Line / path | `LineString` of `[lng, lat]` |
+| Walk corridor (line) | `LineString` of `[lng, lat]` → `path-network` |
+| Walk curve | Bézier anchors (Alt+drag handles) → tessellated `LineString` → `path-network` |
 | Point / POI | `Point` `[lng, lat]` |
 | Gate tool | Click near shop edge → snap → `Point` + `host_feature_id` |
-| Curves | Tessellated into LineString / polygon rings in lng/lat |
 
 MapLibre converts screen mouse position → **lng/lat** using the map projection. We never store “pixel x,y” in the database.
 
@@ -221,7 +221,7 @@ Studio builds a payload roughly like:
 
 For each floor:
 
-1. Draw **path-network** corridors first (Walk corridor).  
+1. Draw **path-network** corridors first (Walk corridor or Walk curve — Alt+drag handles, Enter to finish).  
 2. Draw **shop / facilities / … polygons** (no intersecting unit footprints).  
 3. Attach **gates** on corridors of each shop you want routable.  
 4. Draw **elevator / escalator / stairs**; set the same **`pair_code`** upstairs/downstairs.  

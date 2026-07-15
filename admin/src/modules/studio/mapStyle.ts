@@ -49,6 +49,8 @@ export function buildStudioMapStyle(): StyleSpecification {
       },
       existing: { type: 'geojson', data: emptyFc(), promoteId: 'id' },
       'level-changer-steps': { type: 'geojson', data: emptyFc() },
+      'curve-preview': { type: 'geojson', data: emptyFc() },
+      'curve-handles': { type: 'geojson', data: emptyFc() },
     },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#5a5a5a' } },
@@ -277,6 +279,43 @@ export function buildStudioMapStyle(): StyleSpecification {
         paint: {
           'circle-radius': 16,
           'circle-opacity': 0,
+        },
+      },
+      {
+        id: 'curve-preview-line',
+        type: 'line',
+        source: 'curve-preview',
+        paint: { 'line-color': '#00C1D5', 'line-width': 2.5, 'line-dasharray': [1.5, 1.5] },
+      },
+      {
+        id: 'curve-handle-arms',
+        type: 'line',
+        source: 'curve-handles',
+        filter: ['==', ['get', 'kind'], 'arm'],
+        paint: { 'line-color': '#fbb03b', 'line-width': 1.25 },
+      },
+      {
+        id: 'curve-anchors',
+        type: 'circle',
+        source: 'curve-handles',
+        filter: ['==', ['get', 'kind'], 'anchor'],
+        paint: {
+          'circle-radius': ['case', ['==', ['get', 'closeTarget'], 1], 6, 5],
+          'circle-color': ['case', ['==', ['get', 'closeTarget'], 1], '#00C1D5', '#fff'],
+          'circle-stroke-color': ['case', ['==', ['get', 'closeTarget'], 1], '#fff', '#fbb03b'],
+          'circle-stroke-width': ['case', ['==', ['get', 'closeTarget'], 1], 2.5, 2],
+        },
+      },
+      {
+        id: 'curve-knobs',
+        type: 'circle',
+        source: 'curve-handles',
+        filter: ['==', ['get', 'kind'], 'knob'],
+        paint: {
+          'circle-radius': 4,
+          'circle-color': '#fbb03b',
+          'circle-stroke-color': '#fff',
+          'circle-stroke-width': 1.5,
         },
       },
     ],
