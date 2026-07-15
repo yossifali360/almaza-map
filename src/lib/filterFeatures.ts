@@ -45,7 +45,8 @@ export function filterByQuery(
       const title = featureTitle(f).toLowerCase();
       const sub = String(f.properties?.subcategory_name || "").toLowerCase();
       const cat = String(f.properties?.category_name || "").toLowerCase();
-      return title.includes(q) || sub.includes(q) || cat.includes(q);
+      const fac = String(f.properties?.facility_name || "").toLowerCase();
+      return title.includes(q) || sub.includes(q) || cat.includes(q) || fac.includes(q);
     })
     .slice(0, 60);
 }
@@ -74,6 +75,22 @@ export function uncategorizedShops(
       }
       const subId = f.properties?.subcategory_id;
       return !subId || !known.has(String(subId));
+    })
+    .sort((a, b) => featureTitle(a).localeCompare(featureTitle(b)));
+}
+
+/** Placed facility units (toilets, ATM, …) for the side menu. */
+export function facilityFeatures(features: IndoorFeature[]): IndoorFeature[] {
+  return searchableFeatures(features)
+    .filter((f) => {
+      const p = f.properties || {};
+      const type = String(p.type || "");
+      return (
+        type === "facilities" ||
+        Boolean(p.facility_id) ||
+        Boolean(p.facility_icon_url) ||
+        Boolean(p.facility_name)
+      );
     })
     .sort((a, b) => featureTitle(a).localeCompare(featureTitle(b)));
 }

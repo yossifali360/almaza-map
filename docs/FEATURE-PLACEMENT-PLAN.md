@@ -2,6 +2,8 @@
 
 This is the detailed plan for **what a Feature is**, **where it lives (lat/lng)**, **how we draw it in Map Studio**, and **how that drawing is saved**.
 
+For full **DB tables, relations, and admin/public HTTP contracts** (rebuild guide), see **[BACKEND-API.md](./BACKEND-API.md)**.
+
 ---
 
 ## 1. Big picture
@@ -27,7 +29,7 @@ This is the detailed plan for **what a Feature is**, **where it lives (lat/lng)*
 
 **There is one coordinate system on the live map: WGS84 longitude / latitude.**
 
-We do **not** store drawing as CAD local millimetres for rendering. Optional `cad_geometry` is only for unfinished DXF imports.
+We do **not** store drawing as CAD local millimetres for rendering. Optional `cad_geometry` is legacy (old DXF pipelines); the React admin authoring path is GeoJSON in Map Studio only.
 
 ---
 
@@ -205,24 +207,26 @@ Studio builds a payload roughly like:
 
 ### Phase A — Floors & place
 
-1. Create **Place** with accurate mall center (`lat`/`lng`).  
+1. Create **Place** with accurate mall center (`location.{lat,lng}`).  
 2. Create **Floors** with stable numeric `level` (e.g. base=`0`, 1st=`1`).  
-3. (Optional) floor `anchors` for DXF georeferencing later.
+3. (Optional) floor `anchors` / floorplan URL — reference only; not required for Studio drawing.
 
 ### Phase B — Catalog
 
-1. Categories → Subcategories → Stores (logos).  
-2. Shops on the map link via `store_id` so the visitor side menu fills correctly.
+1. Categories → Subcategories → Shops/stores (logos).  
+2. Facilities catalog (icons) for `type = facilities` polygons.  
+3. Map polygons link via `store_id` / `facility_id` so the visitor side menu and badges fill correctly.
 
 ### Phase C — Draw per floor (Studio)
 
 For each floor:
 
 1. Draw **path-network** corridors first (Walk corridor).  
-2. Draw **shop / dining / … polygons**.  
+2. Draw **shop / facilities / … polygons** (no intersecting unit footprints).  
 3. Attach **gates** on corridors of each shop you want routable.  
 4. Draw **elevator / escalator / stairs**; set the same **`pair_code`** upstairs/downstairs.  
-5. Link stores + logos; adjust logo corners if needed.
+5. Draw **dead-zone** polygons where visitors must not cut through.  
+6. Link stores / facilities + logos; adjust logo corners if needed.
 
 ### Phase D — Verify visitor
 

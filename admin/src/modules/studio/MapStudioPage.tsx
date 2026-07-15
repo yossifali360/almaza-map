@@ -2,15 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import maplibregl, { Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  TerraDraw,
-  TerraDrawPointMode,
-  TerraDrawPolygonMode,
-  TerraDrawLineStringMode,
-  TerraDrawSelectMode,
-  TerraDrawRenderMode,
-} from 'terra-draw'
-import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
+import type { TerraDraw } from 'terra-draw'
 import {
   deleteStudioFeature,
   fetchStudioContext,
@@ -25,12 +17,10 @@ import {
   snapToRing,
 } from './geometry'
 import {
-  LogoEditControls,
   centerOf,
   featureCentroid,
   featureRing,
   fitLogoToUnit,
-  installLogoStackKeeper,
   parseLogoCorners,
   raiseLogoLayers,
   resolveLogoUrl,
@@ -39,18 +29,14 @@ import {
   type LogoDraft,
   type LogoStoreLookup,
 } from './logos'
-import { StudioLogosOverlay } from './StudioLogosOverlay'
-import { MapTraceOverlay } from './TraceOverlay'
 import { StudioHistory, reconcileFeatures, type StudioHistorySnap } from './studioHistory'
 import { buildLevelChangerSteps } from './levelChangerMesh'
-
-type Tool = 'select' | 'point' | 'polygon' | 'line' | 'gate'
-
-function isStaticClickTool(t: Tool): boolean {
-  return t === 'select' || t === 'gate'
-}
-
-const emptyFc = (): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: [] })
+import { StudioSidebar } from './components/StudioSidebar'
+import { StudioMapPane } from './components/StudioMapPane'
+import { StudioPageChrome } from './components/StudioPageChrome'
+import { useStudioMapBoot } from './hooks/useStudioMapBoot'
+import { useStudioSpacePan } from './hooks/useStudioSpacePan'
+import { HIT_LAYERS, isCorridorFeature, isLevelChangerType, type Tool } from './types'
 
 export function MapStudioPage() {
   const mapRef = useRef<HTMLDivElement>(null)
@@ -187,70 +173,6 @@ export function MapStudioPage() {
     setHelp('Redo.')
   }
 
-  /** Must click within this many screen pixels of the first point to close. */
-  const CLOSE_PX = 14
-
-  function raiseExistingLayers(map: MapLibreMap) {
-    // After map.remove() or before style is ready, MapLibre's style is undefined
-    // and getLayer() throws — ignore those frames.
-    try {
-      if (!map.getStyle()) return
-    } catch {
-      return
-    }
-    for (const id of [
-      'existing-fill',
-      'existing-outline',
-      'existing-dead-zone-border',
-      'existing-elevator',
-      'existing-changer-base',
-      'level-changer-steps-fill',
-      'existing-line',
-      'existing-line-hit',
-      'existing-point',
-      'existing-point-hit',
-    ]) {
-      try {
-        if (map.getLayer(id)) map.moveLayer(id)
-      } catch {
-        /* ignore */
-      }
-    }
-    raiseLogoLayers(map)
-  }
-
-  function pixelDist(
-    map: MapLibreMap,
-    a: [number, number],
-    b: [number, number],
-  ): number {
-    const pa = map.project({ lng: a[0], lat: a[1] })
-    const pb = map.project({ lng: b[0], lat: b[1] })
-    return Math.hypot(pa.x - pb.x, pa.y - pb.y)
-  }
-
-  function resetMapCursor(map: MapLibreMap, mode: 'draw' | 'select' | 'pan' | 'panning') {
-    const canvas = map.getCanvas()
-    const container = map.getContainer()
-    if (mode === 'pan') {
-      canvas.style.cursor = 'grab'
-      container.style.cursor = 'grab'
-      return
-    }
-    if (mode === 'panning') {
-      canvas.style.cursor = 'grabbing'
-      container.style.cursor = 'grabbing'
-      return
-    }
-    if (mode === 'draw') {
-      canvas.style.cursor = 'crosshair'
-      container.style.cursor = 'crosshair'
-      return
-    }
-    canvas.style.removeProperty('cursor')
-    container.style.removeProperty('cursor')
-  }
-
   const { data: ctx } = useQuery({ queryKey: ['studio-context'], queryFn: fetchStudioContext })
 
   const logoByStoreId: LogoStoreLookup = useMemo(
@@ -268,16 +190,6 @@ export function MapStudioPage() {
   function syncLogosNow(map: MapLibreMap, draft: LogoDraft | null = logoDraftRef.current) {
     return syncFeatureLogos(map, featuresRef.current, draft, logoByStoreId)
   }
-
-  function isLevelChangerType(t: string): boolean {
-    return t === 'elevator' || t === 'stairs' || t === 'escalator'
-  }
-
-  const selectedLevelChanger = isLevelChangerType(selectedType)
-    ? selectedType.charAt(0).toUpperCase() + selectedType.slice(1)
-    : null
-
-  const isSelectedLevelChanger = Boolean(selectedLevelChanger)
 
   const selectedFeature = selectedServerId
     ? featuresRef.current.find((f) => String(f.id ?? f.properties?.id) === selectedServerId)
@@ -297,10 +209,10 @@ export function MapStudioPage() {
     const fid = String(p.facility_id ?? '')
     return resolveLogoUrl(
       (p.logo_url as string | undefined) ||
-        (p.facility_icon_url as string | undefined) ||
-        (sid ? logoByStoreId[sid] : null) ||
-        (fid ? logoByFacilityId[fid] : null) ||
-        null,
+      (p.facility_icon_url as string | undefined) ||
+      (sid ? logoByStoreId[sid] : null) ||
+      (fid ? logoByFacilityId[fid] : null) ||
+      null,
     )
   }
 
@@ -434,363 +346,15 @@ export function MapStudioPage() {
     return () => window.clearTimeout(t)
   }, [studioFullscreen])
 
-  useEffect(() => {
-    if (!mapRef.current || mapObj.current) return
-    const place = ctx?.place || { lng: 31.365422, lat: 30.081438 }
-    const container = mapRef.current
-    let cancelled = false
-    let map: MapLibreMap | null = null
-    let uninstallLogoKeeper: (() => void) | null = null
-    const pendingTimers: number[] = []
-
-    const boot = () => {
-      if (cancelled || !container || mapObj.current) return
-
-      map = new maplibregl.Map({
-        container,
-        maxPitch: 60,
-        style: {
-          version: 8,
-          sources: {
-            osm: {
-              type: 'raster',
-              tiles: ['https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'],
-              tileSize: 256,
-            },
-            existing: { type: 'geojson', data: emptyFc(), promoteId: 'id' },
-            'level-changer-steps': { type: 'geojson', data: emptyFc() },
-          },
-          layers: [
-            { id: 'bg', type: 'background', paint: { 'background-color': '#5a5a5a' } },
-            { id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-opacity': 0.7 } },
-            {
-              id: 'existing-fill',
-              type: 'fill',
-              source: 'existing',
-              filter: [
-                'all',
-                ['==', ['geometry-type'], 'Polygon'],
-                ['!=', ['get', 'type'], 'walkable'],
-                [
-                  '!',
-                  [
-                    'match',
-                    ['get', 'type'],
-                    ['elevator', 'escalator', 'stairs'],
-                    true,
-                    false,
-                  ],
-                ],
-              ],
-              paint: {
-                'fill-color': [
-                  'match',
-                  ['get', 'type'],
-                  'dead-zone',
-                  '#0A0A0A',
-                  ['coalesce', ['get', 'color'], '#00C1D5'],
-                ],
-                'fill-opacity': [
-                  'case',
-                  ['boolean', ['feature-state', 'selected'], false],
-                  0.85,
-                  [
-                    'match',
-                    ['get', 'type'],
-                    'dead-zone',
-                    0.95,
-                    0.45,
-                  ],
-                ],
-              },
-            },
-            {
-              id: 'existing-dead-zone-border',
-              type: 'line',
-              source: 'existing',
-              filter: [
-                'all',
-                ['==', ['geometry-type'], 'Polygon'],
-                ['==', ['get', 'type'], 'dead-zone'],
-              ],
-              paint: {
-                'line-color': [
-                  'case',
-                  ['boolean', ['feature-state', 'selected'], false],
-                  '#ffffff',
-                  '#71717A',
-                ],
-                'line-width': [
-                  'case',
-                  ['boolean', ['feature-state', 'selected'], false],
-                  2.5,
-                  1.75,
-                ],
-              },
-            },
-            {
-              id: 'existing-changer-base',
-              type: 'fill',
-              source: 'existing',
-              filter: [
-                'all',
-                ['==', ['geometry-type'], 'Polygon'],
-                [
-                  'match',
-                  ['get', 'type'],
-                  ['elevator', 'escalator', 'stairs'],
-                  true,
-                  false,
-                ],
-              ],
-              paint: {
-                'fill-color': '#64748B',
-                'fill-opacity': [
-                  'case',
-                  ['boolean', ['feature-state', 'selected'], false],
-                  0.55,
-                  0.35,
-                ],
-              },
-            },
-            {
-              id: 'existing-elevator',
-              type: 'fill-extrusion',
-              source: 'existing',
-              filter: [
-                'all',
-                ['==', ['geometry-type'], 'Polygon'],
-                ['==', ['get', 'type'], 'elevator'],
-              ],
-              paint: {
-                'fill-extrusion-color': '#64748B',
-                'fill-extrusion-height': 2.4,
-                'fill-extrusion-base': 0,
-                'fill-extrusion-opacity': 0.95,
-              },
-            },
-            {
-              id: 'level-changer-steps-fill',
-              type: 'fill-extrusion',
-              source: 'level-changer-steps',
-              paint: {
-                'fill-extrusion-color': ['coalesce', ['get', 'color'], '#64748B'],
-                'fill-extrusion-base': ['get', 'extrusion_base'],
-                'fill-extrusion-height': ['get', 'extrusion_height'],
-                'fill-extrusion-opacity': 0.95,
-              },
-            },
-            {
-              id: 'existing-outline',
-              type: 'line',
-              source: 'existing',
-              filter: [
-                'all',
-                ['==', ['geometry-type'], 'Polygon'],
-                ['!=', ['get', 'type'], 'walkable'],
-                ['!=', ['get', 'type'], 'dead-zone'],
-              ],
-              paint: {
-                'line-color': [
-                  'case',
-                  ['boolean', ['feature-state', 'selected'], false],
-                  '#ffffff',
-                  [
-                    'match',
-                    ['get', 'type'],
-                    ['elevator', 'escalator', 'stairs'],
-                    '#94A3B8',
-                    ['coalesce', ['get', 'color'], '#00C1D5'],
-                  ],
-                ],
-                'line-width': [
-                  'case',
-                  ['boolean', ['feature-state', 'selected'], false],
-                  3,
-                  1.25,
-                ],
-              },
-            },
-            {
-              id: 'existing-line',
-              type: 'line',
-              source: 'existing',
-              filter: ['==', ['geometry-type'], 'LineString'],
-              paint: {
-                // Walk corridors (path-network / class=path) — cyan dashed for authoring
-                'line-color': [
-                  'case',
-                  [
-                    'any',
-                    ['==', ['get', 'class'], 'path'],
-                    ['==', ['get', 'type'], 'path-network'],
-                    ['==', ['get', 'type'], 'routing'],
-                  ],
-                  '#00C1D5',
-                  ['coalesce', ['get', 'color'], '#fbbf24'],
-                ],
-                'line-width': [
-                  'case',
-                  ['boolean', ['feature-state', 'selected'], false],
-                  5,
-                  3,
-                ],
-                'line-dasharray': [2, 1.25],
-                'line-opacity': 0.9,
-              },
-            },
-            {
-              id: 'existing-line-hit',
-              type: 'line',
-              source: 'existing',
-              filter: ['==', ['geometry-type'], 'LineString'],
-              paint: { 'line-color': '#00C1D5', 'line-width': 16, 'line-opacity': 0 },
-            },
-            {
-              id: 'existing-point',
-              type: 'circle',
-              source: 'existing',
-              filter: ['==', ['geometry-type'], 'Point'],
-              paint: {
-                'circle-radius': [
-                  'case',
-                  ['boolean', ['feature-state', 'selected'], false],
-                  9,
-                  ['==', ['get', 'type'], 'gate'],
-                  7,
-                  6,
-                ],
-                'circle-color': [
-                  'case',
-                  ['==', ['get', 'type'], 'gate'],
-                  '#22c55e',
-                  ['coalesce', ['get', 'color'], '#a78bfa'],
-                ],
-                'circle-stroke-color': [
-                  'case',
-                  ['boolean', ['feature-state', 'selected'], false],
-                  '#ffffff',
-                  '#ffffff',
-                ],
-                'circle-stroke-width': [
-                  'case',
-                  ['boolean', ['feature-state', 'selected'], false],
-                  3,
-                  2,
-                ],
-              },
-            },
-            {
-              id: 'existing-point-hit',
-              type: 'circle',
-              source: 'existing',
-              filter: ['==', ['get', 'type'], 'gate'],
-              paint: {
-                'circle-radius': 16,
-                'circle-opacity': 0,
-              },
-            },
-          ],
-        },
-        center: [place.lng, place.lat],
-        zoom: 17,
-        pitch: 40,
-        bearing: -87,
-      })
-
-      mapObj.current = map
-      setMapInstance(map)
-
-      map.on('load', () => {
-        if (!map) return
-        map.resize()
-        const closingStyles = {
-          closingPointWidth: 7,
-          closingPointColor: '#00C1D5' as const,
-          closingPointOpacity: 1,
-          closingPointOutlineWidth: 2,
-          closingPointOutlineColor: '#ffffff' as const,
-          closingPointOutlineOpacity: 1,
-        }
-        const draw = new TerraDraw({
-          adapter: new TerraDrawMapLibreGLAdapter({ map, coordinatePrecision: 9 }),
-          modes: [
-            new TerraDrawSelectMode(),
-            new TerraDrawRenderMode({
-              modeName: 'static',
-              styles: {
-                polygonFillColor: '#00C1D5',
-                polygonFillOpacity: 0.2,
-                polygonOutlineColor: '#00C1D5',
-                polygonOutlineWidth: 2,
-                pointColor: '#00C1D5',
-                pointWidth: 6,
-                lineStringColor: '#00C1D5',
-                lineStringWidth: 2,
-              },
-            }),
-            new TerraDrawPointMode(),
-            new TerraDrawPolygonMode({
-              pointerDistance: CLOSE_PX,
-              keyEvents: { cancel: 'Escape', finish: null },
-              styles: {
-                ...closingStyles,
-                closingPointWidth: 7,
-                fillColor: '#00C1D5',
-                fillOpacity: 0.25,
-                outlineColor: '#00C1D5',
-                outlineWidth: 2,
-                coordinatePointWidth: 6,
-                coordinatePointColor: '#ffffff',
-                coordinatePointOutlineColor: '#00C1D5',
-                coordinatePointOutlineWidth: 2,
-              },
-            }),
-            new TerraDrawLineStringMode({
-              pointerDistance: CLOSE_PX,
-              keyEvents: { cancel: 'Escape', finish: 'Enter' },
-            }),
-          ],
-        })
-        draw.start()
-        draw.setMode('static')
-        drawRef.current = draw
-        // Native grab-cursor pan fights drawing/selection — pan only via Space+drag
-        map.dragPan.disable()
-        uninstallLogoKeeper = installLogoStackKeeper(map)
-        raiseExistingLayers(map)
-        // Floor features load via the [mapInstance, floorId] effect — do not race here
-        requestAnimationFrame(() => {
-          if (cancelled || !map) return
-          map.resize()
-          raiseLogoLayers(map)
-        })
-        pendingTimers.push(
-          window.setTimeout(() => {
-            if (cancelled) return
-            mapObj.current?.resize()
-            if (mapObj.current) raiseLogoLayers(mapObj.current)
-          }, 150),
-        )
-      })
-    }
-
-    // Wait one frame so the grid cell has real width/height
-    const raf = requestAnimationFrame(boot)
-
-    return () => {
-      cancelled = true
-      cancelAnimationFrame(raf)
-      for (const t of pendingTimers) window.clearTimeout(t)
-      uninstallLogoKeeper?.()
-      drawRef.current?.stop()
-      drawRef.current = null
-      map?.remove()
-      mapObj.current = null
-      setMapInstance(null)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctx?.place?.lng, ctx?.place?.lat])
+  useStudioMapBoot({
+    mapRef,
+    mapObj,
+    drawRef,
+    spacePanRef,
+    place: ctx?.place,
+    onReady: (map) => setMapInstance(map),
+    onTeardown: () => setMapInstance(null),
+  })
 
   useEffect(() => {
     const draw = drawRef.current
@@ -827,15 +391,6 @@ export function MapStudioPage() {
   useEffect(() => {
     const map = mapInstance
     if (!map) return
-
-    const HIT_LAYERS = [
-      'existing-point-hit',
-      'existing-point',
-      'existing-line-hit',
-      'existing-changer-base',
-      'existing-elevator',
-      'existing-fill',
-    ] as const
 
     const resolveGateHost = (): GeoJSON.Feature | null => {
       const id = selectedIdRef.current
@@ -1007,120 +562,7 @@ export function MapStudioPage() {
   }, [mapInstance])
 
   // Space + drag = temporary map pan (keeps current draw tool / in-progress shape)
-  useEffect(() => {
-    const map = mapInstance
-    if (!map) return
-    const canvas = map.getCanvas()
-
-    let spaceHeld = false
-    let dragging = false
-    let last: { x: number; y: number } | null = null
-
-    const isTyping = (target: EventTarget | null) => {
-      const el = target as HTMLElement | null
-      if (!el) return false
-      const tag = el.tagName
-      return (
-        tag === 'INPUT' ||
-        tag === 'TEXTAREA' ||
-        tag === 'SELECT' ||
-        el.isContentEditable
-      )
-    }
-
-    const setCursor = (value: string) => {
-      canvas.style.cursor = value
-      map.getContainer().style.cursor = value
-    }
-
-    const endDrag = () => {
-      dragging = false
-      last = null
-      spacePanRef.current = spaceHeld
-      setCursor(spaceHeld ? 'grab' : '')
-    }
-
-    const clearSpace = () => {
-      spaceHeld = false
-      spacePanRef.current = false
-      dragging = false
-      last = null
-      setCursor('')
-    }
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || e.repeat || isTyping(e.target)) return
-      e.preventDefault()
-      spaceHeld = true
-      spacePanRef.current = true
-      setCursor(dragging ? 'grabbing' : 'grab')
-    }
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return
-      e.preventDefault()
-      spaceHeld = false
-      if (!dragging) {
-        spacePanRef.current = false
-        setCursor('')
-      }
-    }
-
-    const onPointerDown = (e: PointerEvent) => {
-      if (!spaceHeld || e.button !== 0) return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      dragging = true
-      last = { x: e.clientX, y: e.clientY }
-      setCursor('grabbing')
-      try {
-        canvas.setPointerCapture(e.pointerId)
-      } catch {
-        /* ignore */
-      }
-    }
-
-    const onPointerMove = (e: PointerEvent) => {
-      if (!dragging || !last) return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      const dx = e.clientX - last.x
-      const dy = e.clientY - last.y
-      last = { x: e.clientX, y: e.clientY }
-      map.panBy([-dx, -dy], { animate: false })
-    }
-
-    const onPointerUp = (e: PointerEvent) => {
-      if (!dragging) return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      try {
-        canvas.releasePointerCapture(e.pointerId)
-      } catch {
-        /* ignore */
-      }
-      endDrag()
-    }
-
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
-    window.addEventListener('blur', clearSpace)
-    canvas.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('pointermove', onPointerMove, true)
-    window.addEventListener('pointerup', onPointerUp, true)
-    window.addEventListener('pointercancel', onPointerUp, true)
-
-    return () => {
-      clearSpace()
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('keyup', onKeyUp)
-      window.removeEventListener('blur', clearSpace)
-      canvas.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('pointermove', onPointerMove, true)
-      window.removeEventListener('pointerup', onPointerUp, true)
-      window.removeEventListener('pointercancel', onPointerUp, true)
-    }
-  }, [mapInstance])
+  useStudioSpacePan(mapInstance, spacePanRef)
 
   async function loadExisting(
     map: MapLibreMap,
@@ -1188,30 +630,8 @@ export function MapStudioPage() {
     if (seq !== loadSeqRef.current) return
 
     publishLogoFeatures(enriched)
-    setCorridorCount(
-      enriched.filter((f) => {
-        const p = f.properties || {}
-        return (
-          p.class === 'path' ||
-          p.type === 'path-network' ||
-          p.type === 'routing' ||
-          f.geometry?.type === 'LineString' ||
-          f.geometry?.type === 'MultiLineString'
-        )
-      }).length,
-    )
-    setPathLineCount(
-      enriched.filter((f) => {
-        const p = f.properties || {}
-        return (
-          p.class === 'path' ||
-          p.type === 'path-network' ||
-          p.type === 'routing' ||
-          f.geometry?.type === 'LineString' ||
-          f.geometry?.type === 'MultiLineString'
-        )
-      }).length,
-    )
+    setCorridorCount(enriched.filter((f) => isCorridorFeature(f)).length)
+    setPathLineCount(enriched.filter((f) => isCorridorFeature(f)).length)
 
     const src = map.getSource('existing') as maplibregl.GeoJSONSource | undefined
     if (!src) {
@@ -1417,9 +837,9 @@ export function MapStudioPage() {
       if (!opts.stayOnTool) setTool('select')
       const hasLogo = Boolean(
         saved?.properties?.logo_url ||
-          saved?.properties?.facility_icon_url ||
-          ctx?.stores.find((s) => s.id === sid)?.logo_url ||
-          (facId ? ctx?.facilities?.find((f) => f.id === facId)?.icon_url : null),
+        saved?.properties?.facility_icon_url ||
+        ctx?.stores.find((s) => s.id === sid)?.logo_url ||
+        (facId ? ctx?.facilities?.find((f) => f.id === facId)?.icon_url : null),
       )
       if (hasLogo) {
         setHelp('Saved. Icon/logo appears on the unit — click “Edit logo” to move or resize.')
@@ -1506,8 +926,7 @@ export function MapStudioPage() {
     const type = isCorridor
       ? 'path-network'
       : selectedType || 'shop'
-    const isChanger =
-      type === 'elevator' || type === 'stairs' || type === 'escalator'
+    const isChanger = isLevelChangerType(type)
     const props = (selected?.properties || {}) as Record<string, unknown>
     const properties_extra: Record<string, unknown> = {}
     if (props.host_feature_id != null && props.host_feature_id !== '') {
@@ -1575,11 +994,11 @@ export function MapStudioPage() {
     const imageUrl =
       resolveLogoUrl(
         (p.logo_url as string | undefined) ||
-          (p.facility_icon_url as string | undefined) ||
-          ctx?.stores.find((s) => s.id === String(p.store_id || storeId))?.logo_url ||
-          ctx?.facilities?.find((fac) => fac.id === String(p.facility_id || facilityId))
-            ?.icon_url ||
-          null,
+        (p.facility_icon_url as string | undefined) ||
+        ctx?.stores.find((s) => s.id === String(p.store_id || storeId))?.logo_url ||
+        ctx?.facilities?.find((fac) => fac.id === String(p.facility_id || facilityId))
+          ?.icon_url ||
+        null,
       )
     if (!imageUrl) {
       setHelp(
@@ -1726,16 +1145,7 @@ export function MapStudioPage() {
   }
 
   async function onDeleteAllCorridorsOnFloor() {
-    const corridors = featuresRef.current.filter((f) => {
-      const p = f.properties || {}
-      return (
-        p.class === 'path' ||
-        p.type === 'path-network' ||
-        p.type === 'routing' ||
-        f.geometry?.type === 'LineString' ||
-        f.geometry?.type === 'MultiLineString'
-      )
-    })
+    const corridors = featuresRef.current.filter((f) => isCorridorFeature(f))
     if (!corridors.length) {
       setHelp('No walk corridors on this floor.')
       return
@@ -1760,489 +1170,146 @@ export function MapStudioPage() {
     }
   }
 
-  const tools: { id: Tool; label: string }[] = [
-    { id: 'select', label: 'Select' },
-    { id: 'gate', label: 'Gate' },
-    { id: 'point', label: 'Point' },
-    { id: 'polygon', label: 'Polygon' },
-    { id: 'line', label: 'Walk corridor' },
-  ]
-
-  const selectedIsCorridor =
-    selectedType === 'path-network' ||
-    selectedType === 'routing' ||
-    (selectedFeature?.properties as { class?: string } | undefined)?.class === 'path' ||
-    selectedFeature?.geometry?.type === 'LineString' ||
-    selectedFeature?.geometry?.type === 'MultiLineString'
-
   // historyTick re-renders Undo/Redo enabled state
   const canUndo = historyTick >= 0 && historyRef.current.canUndo
   const canRedo = historyTick >= 0 && historyRef.current.canRedo
 
+  function handleFloorChange(nextId: string) {
+    const fl = ctx?.floors.find((f) => f.id === nextId)
+    applySelection(null)
+    setFloorId(nextId)
+    if (fl) setLevel(Number(fl.level))
+    // Reload is handled by the [mapInstance, floorId] effect
+  }
+
+  function handleSelectedTypeChange(next: string) {
+    setSelectedType(next)
+    if (next !== 'shop') setStoreId('')
+    if (next !== 'facilities') setFacilityId('')
+  }
+
+  function handleFacilityIdChange(id: string) {
+    setFacilityId(id)
+    const name = ctx?.facilities?.find((f) => f.id === id)?.name
+    if (name && !title.trim()) setTitle(name)
+  }
+
+  function handleSelectGate(gateId: string) {
+    applySelection(gateId)
+    setTool('select')
+    setHelp('Selected gate. Press Delete or use Remove.')
+  }
+
+  function handleAddGateOnEdge(hostId: string) {
+    applySelection(hostId)
+    setTool('gate')
+  }
+
+  function handleClearDraft() {
+    pushHistory()
+    drawRef.current?.clear()
+    pushHistory()
+  }
+
+  function handleOverlayFileChange(file: File | null) {
+    setOverlayFile(file)
+    setAdjustOverlay(Boolean(file))
+    setHelp(
+      file
+        ? 'Overlay is locked to map location. Use Adjust to move/resize/rotate, then draw.'
+        : help,
+    )
+  }
+
+  function handleAdjustOverlayToggle() {
+    setAdjustOverlay((v) => !v)
+  }
+
+  function handleOverlayFitToView() {
+    setOverlayFitKey((k) => k + 1)
+  }
+
+  function handleRemoveOverlay() {
+    setOverlayFile(null)
+    setAdjustOverlay(false)
+  }
+
   const sidebar = (
-    <div className={`card space-y-3 ${studioFullscreen ? 'h-full overflow-y-auto' : ''}`}>
-      {studioFullscreen && (
-        <div className="flex items-center justify-between gap-2 sticky top-0 z-10 bg-[var(--panel)] pb-2 border-b border-[var(--border)]">
-          <div className="text-sm font-semibold">Map Studio</div>
-          <button type="button" className="btn secondary" onClick={() => setStudioFullscreen(false)}>
-            Exit full screen
-          </button>
-        </div>
-      )}
-      <div className="field">
-        <label>Floor</label>
-        <select
-          value={floorId || ''}
-          onChange={(e) => {
-            const nextId = e.target.value
-            const fl = ctx?.floors.find((f) => f.id === nextId)
-            applySelection(null)
-            setFloorId(nextId)
-            if (fl) setLevel(Number(fl.level))
-            // Reload is handled by the [mapInstance, floorId] effect
-          }}
-        >
-          {!floorId && <option value="">Select floor…</option>}
-          {(ctx?.floors || []).map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name} · level {f.level}
-            </option>
-          ))}
-        </select>
-        {floorId && (
-          <p className="muted text-xs m-0 mt-1">
-            Showing:{' '}
-            <strong>
-              {ctx?.floors.find((f) => f.id === floorId)?.name || floorId}
-            </strong>
-          </p>
-        )}
-      </div>
-      <div className="field">
-        <label>Object type</label>
-        <select
-          value={selectedType}
-          onChange={(e) => {
-            const next = e.target.value
-            setSelectedType(next)
-            if (next !== 'shop') setStoreId('')
-            if (next !== 'facilities') setFacilityId('')
-          }}
-        >
-          <option value="shop">Shop unit</option>
-          <option value="facilities">Facility</option>
-          <option value="elevator">Elevator</option>
-          <option value="escalator">Escalator</option>
-          <option value="stairs">Stairs</option>
-        <option value="poi">POI</option>
-          <option value="dead-zone">Dead zone (not walkable)</option>
-          <option value="path-network">Path / corridor</option>
-          {/* Legacy types kept only so existing features remain editable */}
-          {selectedType === 'dining' ? <option value="dining">Dining (legacy)</option> : null}
-          {selectedType === 'entertainment' ? (
-            <option value="entertainment">Entertainment (legacy)</option>
-          ) : null}
-        </select>
-        <p className="muted text-xs m-0 mt-1">
-          Map role only. Link a <strong>Shop</strong> or <strong>Facility</strong> from the catalog.
-          Elevator / Escalator / Stairs show circular icons. Dead zones block routes and can have a
-          title. Elevators need the same pair code on both floors.
-        </p>
-      </div>
-      {selectedType === 'dead-zone' ? (
-        <p className="muted text-xs m-0 rounded-lg border border-dashed border-[var(--border)] p-3">
-          Dead zones are not walkable — routing will not cut through them. Set a <strong>Title</strong>{' '}
-          (optional) to label the area on the visitor map.
-        </p>
-      ) : null}
-      {selectedType === 'shop' ? (
-        <div className="field">
-          <label>Shop (optional)</label>
-          <select value={storeId} onChange={(e) => setStoreId(e.target.value)}>
-            <option value="">— none —</option>
-            {(ctx?.stores || []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : null}
-      {selectedType === 'facilities' ? (
-        <div className="field">
-          <label>Facility (from list)</label>
-          <select
-            value={facilityId}
-            onChange={(e) => {
-              const id = e.target.value
-              setFacilityId(id)
-              const name = ctx?.facilities?.find((f) => f.id === id)?.name
-              if (name && !title.trim()) setTitle(name)
-            }}
-          >
-            <option value="">— none —</option>
-            {(ctx?.facilities || []).map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-          <p className="muted text-xs m-0 mt-1">
-            Create items under Admin → Facilities, then link them here.
-          </p>
-        </div>
-      ) : null}
-      <div className="field">
-        <label>Title</label>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} />
-      </div>
-      {(() => {
-        const host =
-          selectedFeature && isGateHostFeature(selectedFeature)
-            ? selectedFeature
-            : selectedFeature && String(selectedFeature.properties?.type) === 'gate'
-              ? featuresRef.current.find(
-                  (f) =>
-                    featureIdOf(f) ===
-                    String(selectedFeature.properties?.host_feature_id || ''),
-                )
-              : null
-        if (!host) return null
-        const hostId = featureIdOf(host)
-        const gates = featuresRef.current.filter(
-          (g) =>
-            String(g.properties?.type) === 'gate' &&
-            String(g.properties?.host_feature_id || '') === hostId,
-        )
-        return (
-          <div className="rounded-lg border border-[var(--border)] p-3 space-y-2 text-sm">
-            <div className="font-medium">
-              Gates on this unit: <strong>{gates.length}</strong>
-            </div>
-            <p className="muted m-0 text-xs">
-              Visitor routes only start/end at gates. No gates → no route.
-            </p>
-            {gates.length > 0 && (
-              <ul className="m-0 p-0 list-none space-y-1">
-                {gates.map((g, i) => {
-                  const gid = featureIdOf(g)
-                  return (
-                    <li key={gid || i} className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        className="btn secondary flex-1 text-left text-xs"
-                        onClick={() => {
-                          applySelection(gid)
-                          setTool('select')
-                          setHelp('Selected gate. Press Delete or use Remove.')
-                        }}
-                      >
-                        Gate {i + 1}
-                        {gid === selectedServerId ? ' · selected' : ''}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn danger text-xs"
-                        onClick={() => void onDeleteGate(gid)}
-                      >
-                        Remove
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-            <button
-              type="button"
-              className="btn secondary w-full"
-              onClick={() => {
-                applySelection(hostId)
-                setTool('gate')
-              }}
-            >
-              Add gate on edge
-            </button>
-          </div>
-        )
-      })()}
-      {corridorCount === 0 && (
-        <p className="muted text-sm m-0 rounded-lg border border-dashed border-[var(--border)] p-3">
-          No walk corridors on this floor yet. Draw with <strong>Walk corridor</strong>.
-        </p>
-      )}
-      {/* {pathLineCount > 0 && (
-        <button
-          type="button"
-          className="btn secondary w-full"
-          onClick={() => void onDeleteAllCorridorsOnFloor()}
-        >
-          Delete all walk corridors on floor ({pathLineCount})
-        </button>
-      )} */}
-      {selectedServerId && (
-        <div className="rounded-lg border border-[var(--border)] p-3 space-y-2">
-          <div className="text-sm font-medium">Selected object</div>
-          <p className="muted text-xs m-0 break-all">{selectedServerId}</p>
-          <p className="muted text-xs m-0">Type: {selectedType}</p>
-          {selectedIsCorridor && (
-            <p className="text-xs m-0 text-[var(--accent)]">
-              Corridor · used for directions (path-network / class=path)
-            </p>
-          )}
-          {isSelectedLevelChanger && (
-            <div className="field space-y-1">
-              <label>Pair code</label>
-              <input
-                value={pairCode}
-                onChange={(e) => setPairCode(e.target.value)}
-                placeholder="e.g. 1 or E1"
-              />
-              <p className="muted text-xs m-0">
-                Same code on this {selectedLevelChanger?.toLowerCase()} and its partner on another
-                floor (e.g. both use <strong>1</strong>). Then click <strong>Save properties</strong>.
-              </p>
-              {pairCode.trim() && (
-                <p className="muted text-xs m-0">
-                  On this floor with code “{pairCode.trim()}”:{' '}
-                  {
-                    featuresRef.current.filter((f) => {
-                      const t = String(f.properties?.type || '')
-                      if (t !== 'elevator' && t !== 'stairs' && t !== 'escalator') return false
-                      return String(f.properties?.pair_code || '') === pairCode.trim()
-                    }).length
-                  }{' '}
-                  · look for the same code on other floors after Save
-                </p>
-              )}
-            </div>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn" onClick={() => void onUpdateSelected()}>
-              Save properties
-            </button>
-            <button type="button" className="btn danger" onClick={() => void onDeleteSelected()}>
-              Delete
-            </button>
-          </div>
-          {selectedLogoUrl ? (
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center gap-2">
-                <img
-                  src={selectedLogoUrl}
-                  alt=""
-                  className="h-8 w-8 rounded object-contain bg-white/10"
-                />
-                <span className="text-xs muted">
-                  {selectedType === 'facilities' ? 'Facility icon' : 'Shop logo'}
-                </span>
-              </div>
-              {!logoEditing ? (
-                <button type="button" className="btn secondary" onClick={startLogoEdit}>
-                  Edit logo
-                </button>
-              ) : (
-                <div className="space-y-2">
-                  <p className="muted text-xs m-0">
-                    Same controls as Trace overlay: drag to move, corner handles to resize, top
-                    handle to rotate. Size stays fixed on the map when you zoom.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" className="btn" onClick={() => void saveLogoPlacement()}>
-                      Save logo
-                    </button>
-                    <button type="button" className="btn secondary" onClick={fitLogoNow}>
-                      Fit to unit
-                    </button>
-                    <button type="button" className="btn secondary" onClick={cancelLogoEdit}>
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <p className="muted text-xs m-0">
-              {selectedType === 'facilities'
-                ? facilityId
-                  ? 'This facility has no icon yet — upload one on Facilities, then Save properties.'
-                  : 'Link a Facility with an icon, then Save properties to show it on the map.'
-                : storeId
-                  ? 'This shop has no logo yet — upload one on the Shops page, Save properties, then Edit logo.'
-                  : 'Assign a shop with a logo, then Save properties to place branding on this unit.'}
-            </p>
-          )}
-        </div>
-      )}
-      <div className="flex flex-wrap gap-1">
-        {tools.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={`btn secondary ${tool === t.id ? 'outline outline-2 outline-[var(--accent)]' : ''}`}
-            onClick={() => setTool(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      <p className="muted text-sm">{help}</p>
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className="btn secondary"
-          disabled={!canUndo}
-          title="Ctrl+Z"
-          onClick={() => void undoStudio()}
-        >
-          Undo
-        </button>
-        <button
-          type="button"
-          className="btn secondary"
-          disabled={!canRedo}
-          title="Ctrl+Y"
-          onClick={() => void redoStudio()}
-        >
-          Redo
-        </button>
-        <button type="button" className="btn" onClick={() => void onSave()}>
-          Save drawing
-        </button>
-        <button
-          type="button"
-          className="btn secondary"
-          onClick={() => {
-            pushHistory()
-            drawRef.current?.clear()
-            pushHistory()
-          }}
-        >
-          Clear draft
-        </button>
-      </div>
-      <div className="field">
-        <label>Trace overlay (local only)</label>
-        <input
-          type="file"
-          accept="image/*"
-          onChange={(e) => {
-            const f = e.target.files?.[0] ?? null
-            setOverlayFile(f)
-            setAdjustOverlay(Boolean(f))
-            setHelp(
-              f
-                ? 'Overlay is locked to map location. Use Adjust to move/resize/rotate, then draw.'
-                : help,
-            )
-          }}
-        />
-      </div>
-      <div className="field">
-        <label>Opacity {overlayOpacity}%</label>
-        <input
-          type="range"
-          min={5}
-          max={100}
-          value={overlayOpacity}
-          onChange={(e) => setOverlayOpacity(Number(e.target.value))}
-        />
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={`btn secondary ${adjustOverlay ? 'outline outline-2 outline-[var(--accent)]' : ''}`}
-          disabled={!overlayFile}
-          onClick={() => setAdjustOverlay((v) => !v)}
-        >
-          Adjust overlay
-        </button>
-        <button
-          type="button"
-          className="btn secondary"
-          disabled={!overlayFile}
-          onClick={() => setOverlayFitKey((k) => k + 1)}
-        >
-          Fit to view
-        </button>
-        <button
-          type="button"
-          className="btn secondary"
-          disabled={!overlayFile}
-          onClick={() => {
-            setOverlayFile(null)
-            setAdjustOverlay(false)
-          }}
-        >
-          Remove overlay
-        </button>
-      </div>
-    </div>
+    <StudioSidebar
+      studioFullscreen={studioFullscreen}
+      onExitFullscreen={() => setStudioFullscreen(false)}
+      ctx={ctx}
+      floorId={floorId}
+      onFloorChange={handleFloorChange}
+      selectedType={selectedType}
+      onSelectedTypeChange={handleSelectedTypeChange}
+      storeId={storeId}
+      onStoreIdChange={setStoreId}
+      facilityId={facilityId}
+      onFacilityIdChange={handleFacilityIdChange}
+      title={title}
+      onTitleChange={setTitle}
+      features={logoFeatures}
+      selectedFeature={selectedFeature}
+      selectedServerId={selectedServerId}
+      corridorCount={corridorCount}
+      pairCode={pairCode}
+      onPairCodeChange={setPairCode}
+      selectedLogoUrl={selectedLogoUrl}
+      logoEditing={logoEditing}
+      tool={tool}
+      onToolChange={setTool}
+      help={help}
+      canUndo={canUndo}
+      canRedo={canRedo}
+      overlayFile={overlayFile}
+      overlayOpacity={overlayOpacity}
+      adjustOverlay={adjustOverlay}
+      onDeleteGate={onDeleteGate}
+      onSelectGate={handleSelectGate}
+      onAddGateOnEdge={handleAddGateOnEdge}
+      onUpdateSelected={onUpdateSelected}
+      onDeleteSelected={onDeleteSelected}
+      onStartLogoEdit={startLogoEdit}
+      onSaveLogoPlacement={saveLogoPlacement}
+      onFitLogoNow={fitLogoNow}
+      onCancelLogoEdit={cancelLogoEdit}
+      onUndo={undoStudio}
+      onRedo={redoStudio}
+      onSaveDrawing={onSave}
+      onClearDraft={handleClearDraft}
+      onOverlayFileChange={handleOverlayFileChange}
+      onOverlayOpacityChange={setOverlayOpacity}
+      onAdjustOverlayToggle={handleAdjustOverlayToggle}
+      onOverlayFitToView={handleOverlayFitToView}
+      onRemoveOverlay={handleRemoveOverlay}
+    />
   )
 
   const mapPane = (
-    <div
-      className={`relative rounded-xl overflow-hidden border border-[var(--border)] w-full bg-[#5a5a5a] ${
-        studioFullscreen ? 'h-full min-h-0' : 'h-[70vh] min-h-[420px]'
-      }`}
-    >
-      <div ref={mapRef} className="h-full w-full min-h-[420px]" />
-      <MapTraceOverlay
-        map={mapInstance}
-        file={overlayFile}
-        opacity={overlayOpacity}
-        adjusting={adjustOverlay}
-        fitKey={overlayFitKey}
-      />
-      <StudioLogosOverlay
-        map={mapInstance}
-        features={logoFeatures}
-        logoByStoreId={logoByStoreId}
-        logoByFacilityId={logoByFacilityId}
-        draft={logoEditing ? logoDraft : null}
-      />
-      <LogoEditControls
-        map={mapInstance}
-        draft={logoEditing ? logoDraft : null}
-        onChange={onLogoCornersChange}
-      />
-    </div>
+    <StudioMapPane
+      mapRef={mapRef}
+      mapInstance={mapInstance}
+      studioFullscreen={studioFullscreen}
+      overlayFile={overlayFile}
+      overlayOpacity={overlayOpacity}
+      adjustOverlay={adjustOverlay}
+      overlayFitKey={overlayFitKey}
+      logoFeatures={logoFeatures}
+      logoByStoreId={logoByStoreId}
+      logoByFacilityId={logoByFacilityId}
+      logoEditing={logoEditing}
+      logoDraft={logoDraft}
+      onLogoCornersChange={onLogoCornersChange}
+    />
   )
 
   return (
-    <div
-      className={
-        studioFullscreen
-          ? 'fixed inset-0 z-[100] flex flex-col bg-[var(--bg)] p-3'
-          : ''
-      }
-    >
-      {!studioFullscreen && (
-        <div className="flex items-start justify-between gap-3 mb-4">
-          <div>
-            <h1 className="text-2xl font-semibold m-0 mb-2">Map Studio</h1>
-            <p className="muted text-sm mt-0 mb-0">
-              Trace overlay stays locked to map coordinates (local file only). Clear it after Save.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn secondary shrink-0"
-            onClick={() => setStudioFullscreen(true)}
-          >
-            Full screen
-          </button>
-        </div>
-      )}
-      <div
-        className={
-          studioFullscreen
-            ? 'grid grid-cols-[320px_1fr] gap-3 min-h-0 flex-1 h-full'
-            : 'grid grid-cols-[300px_1fr] gap-4 min-h-[70vh]'
-        }
-      >
-        {sidebar}
-        {mapPane}
-      </div>
-    </div>
+    <StudioPageChrome
+      studioFullscreen={studioFullscreen}
+      setStudioFullscreen={setStudioFullscreen}
+      sidebar={sidebar}
+      mapPane={mapPane}
+    />
   )
 }

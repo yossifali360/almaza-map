@@ -24,6 +24,7 @@ Route::prefix('v1/admin')->group(function () {
         Route::post('/seed', [DashboardController::class, 'seed']);
 
         Route::get('/places/options', [PlaceController::class, 'options']);
+        Route::apiResource('places', PlaceController::class);
 
         Route::get('/facilities/options', [FacilityController::class, 'options']);
         Route::apiResource('facilities', FacilityController::class);

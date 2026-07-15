@@ -7,6 +7,7 @@ import { DashboardPage } from '../pages/DashboardPage'
 import { FacilitiesListPage, FacilityFormPage } from '../pages/facilities'
 import { FeatureFormPage, FeaturesListPage } from '../pages/features'
 import { FloorFormPage, FloorsListPage } from '../pages/floors'
+import { PlacesListPage, PlaceFormPage } from '../pages/places'
 import { LoginPage } from '../pages/LoginPage'
 import { ShopFormPage, ShopsListPage } from '../pages/shops'
 import { SubcategoriesListPage, SubcategoryFormPage } from '../pages/subcategories'
@@ -28,6 +29,9 @@ export function App() {
           <Route element={<RequireAuth />}>
             <Route element={<AdminLayout />}>
               <Route index element={<DashboardPage />} />
+              <Route path="places" element={<PlacesListPage />} />
+              <Route path="places/new" element={<PlaceFormPage />} />
+              <Route path="places/:id/edit" element={<PlaceFormPage />} />
               <Route path="facilities" element={<FacilitiesListPage />} />
               <Route path="facilities/new" element={<FacilityFormPage />} />
               <Route path="facilities/:id/edit" element={<FacilityFormPage />} />

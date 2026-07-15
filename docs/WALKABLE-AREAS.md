@@ -24,4 +24,7 @@ Optional dashed corridor preview when `VITE_MAP_SHOW_CORRIDORS` is on (`mall-pat
 
 - Draw continuous corridors that pass near shop gates.
 - Link upstairs/downstairs changers with the same pair code.
+- Draw **dead-zone** polygons where shortcuts must not cut through solid space (routing treats them as obstacles).
 - If route fails: “no corridors” or “gate too far from corridor” — add or extend Walk corridor.
+
+Details: [FEATURE-PLACEMENT-PLAN.md](./FEATURE-PLACEMENT-PLAN.md) · visitor `src/lib/routing.ts`.

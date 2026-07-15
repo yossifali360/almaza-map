@@ -1,7 +1,16 @@
 import { api } from '../../config/axios'
 
 export type StudioContext = {
-  place: { id?: string; name?: string; lng: number; lat: number }
+  place: {
+    id?: string
+    name?: string
+    address?: string | null
+    location?: { lat: number; lng: number }
+    metadata?: Record<string, unknown> | null
+    /** Flat aliases kept for map boot (same as location) */
+    lng: number
+    lat: number
+  }
   floors: { id: string; level: number; name: string; anchors?: { lat: number; lng: number }[] | null }[]
   stores: {
     id: string

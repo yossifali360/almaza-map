@@ -13,11 +13,7 @@ class PlaceResource extends JsonResource
     /** @return array<string, mixed> */
     public function toArray(Request $request): array
     {
-        return [
-            'id' => $this->id,
-            'name' => $this->name,
-            'lat' => $this->lat,
-            'lng' => $this->lng,
-        ];
+        // Same shape as public Place::toApiArray() — shared visitor/admin contract.
+        return $this->resource->toApiArray();
     }
 }

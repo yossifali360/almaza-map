@@ -123,12 +123,17 @@ class StudioController extends Controller
         $facilities = \App\Models\Facility::query()->orderBy('sort_order')->orderBy('name')->get();
 
         return response()->json([
-            'place' => $place ? [
-                'id' => $place->id,
-                'name' => $place->name,
-                'lng' => $place->lng,
-                'lat' => $place->lat,
-            ] : ['lng' => 31.365422, 'lat' => 30.081438],
+            // Place matches public/admin toApiArray, plus flat lat/lng for Studio map boot.
+            'place' => $place
+                ? array_merge($place->toApiArray(), [
+                    'lng' => $place->lng,
+                    'lat' => $place->lat,
+                ])
+                : [
+                    'lng' => 31.365422,
+                    'lat' => 30.081438,
+                    'location' => ['lat' => 30.081438, 'lng' => 31.365422],
+                ],
             'floors' => $floors->map(fn ($f) => [
                 'id' => $f->id,
                 'level' => $f->level,

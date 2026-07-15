@@ -3,6 +3,7 @@ import { clearAdminToken } from '../config/auth'
 
 const links = [
   { to: '/', label: 'Dashboard', end: true },
+  { to: '/places', label: 'Places' },
   { to: '/floors', label: 'Floors' },
   { to: '/categories', label: 'Categories' },
   { to: '/subcategories', label: 'Subcategories' },

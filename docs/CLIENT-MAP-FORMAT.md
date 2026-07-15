@@ -1,14 +1,18 @@
 # Mall Map Client Data Format
 
-**Recommended format for all clients:** GeoJSON FeatureCollection (WGS84).
+**Recommended exchange format:** GeoJSON FeatureCollection (WGS84).
 
-This is the standard the map API already uses. Clients do **not** need AutoCAD.
+This matches what Map Studio saves and what `GET /api/v1/features` returns. Clients do **not** need AutoCAD.
 
-| Format | Use when | File |
-|--------|----------|------|
-| **GeoJSON** (preferred) | Shops, walkways, POIs with real coordinates | `.geojson` / `.json` |
-| **CSV** | Simple POI pins only | `.csv` |
-| DXF | Optional — CAD team only | `.dxf` (advanced) |
+**How data gets into the product today:** operators draw or adjust geometry in **Map Studio** (`admin/` → Studio), or use Features CRUD. There is **no** bulk GeoJSON/CSV/DXF upload screen in the React admin SPA.
+
+Full HTTP shapes: [BACKEND-API.md](./BACKEND-API.md).
+
+| Format | Use when | Ingest path today |
+|--------|----------|-------------------|
+| **GeoJSON** (preferred) | Shops, corridors, POIs with real coordinates | Draw in Map Studio / Features CRUD |
+| Partner GeoJSON (QGIS, geojson.io) | Hand-off from clients | Operator redraws/imports manually into Studio |
+| DXF / CSV bulk upload | — | **Not available in current SPA** |
 
 ---
 
@@ -25,7 +29,9 @@ This is the standard the map API already uses. Clients do **not** need AutoCAD.
         "type": "shop",
         "level": 0,
         "title": "Nike",
-        "title_i18n": { "en": "Nike", "ar": "نايك" }
+        "title_i18n": { "en": "Nike", "ar": "نايك" },
+        "store_id": "optional-store-uuid",
+        "floor_id": "optional-floor-uuid"
       },
       "geometry": {
         "type": "Polygon",
@@ -37,48 +43,35 @@ This is the standard the map API already uses. Clients do **not** need AutoCAD.
 ```
 
 ### Rules
-1. Coordinates are **`[longitude, latitude]`** (not lat,lng).
-2. Use real-world WGS84 (same as Google Maps). No CAD local units.
-3. Every feature needs `properties.type` and usually `properties.level`.
+
+1. Coordinates are **`[longitude, latitude]`** (not lat,lng).  
+2. Use real-world WGS84 (same as Google Maps). No CAD local units.  
+3. Every feature needs `properties.type` and usually `properties.level`.  
 4. Geometry types:
-   - **Polygon / MultiPolygon** → stores, dining, facilities (3D boxes on map)
-   - **LineString** → `path-network` walk routes
-   - **Point** → POIs (ATM, toilets, entrances)
+   - **Polygon / MultiPolygon** → shops, facilities (3D boxes on map)  
+   - **LineString** → `path-network` walk corridors  
+   - **Point** → gates, POIs  
 
-### Allowed `type` values
-`shop`, `shop-booth`, `dining`, `dining-booth`, `entertainment`, `anchor-shop`, `facilities`, `elevator`, `escalator`, `poi`, `floor`, `path-network`, `parking_bays0`, …
+### Allowed `type` values (common)
 
-### How clients can produce GeoJSON
-- [geojson.io](https://geojson.io) — draw polygons, export
-- QGIS / ArcGIS — export GeoJSON
-- Google Earth (with conversion) / surveying partner
-- Developers — any language that writes JSON
+`shop`, `facilities`, `dead-zone`, `path-network`, `gate`, `elevator`, `escalator`, `stairs`, `poi`, `floor`, plus legacy (`dining`, `entertainment`, `shop-booth`, parking_* …). Full list: BACKEND-API §4 / `GET /api/v1/admin/features/meta`.
 
-Download a ready template from admin: **Import GeoJSON/CSV → Download GeoJSON template**  
-or `GET /admin/import/template.geojson` (while logged in).
+### How partners can produce GeoJSON
 
----
+- [geojson.io](https://geojson.io) — draw polygons, export  
+- QGIS / ArcGIS — export GeoJSON  
+- Surveying partner / developers  
 
-## CSV (POIs only)
-
-Header required:
-
-```csv
-id,title,type,level,lng,lat,amenity_id
-poi-1,ATM,poi,0,31.36510,30.08158,
-```
-
-Import in admin the same page. Good for Excel users adding pins quickly.
+Then hand the file to an operator who recreates or pastes geometry via **Map Studio**.
 
 ---
 
-## Admin import steps
-1. Open `/admin` → **Import GeoJSON/CSV**
-2. Download template → edit with your mall data
-3. Choose default floor/level if needed
-4. Upload → features appear on the map after refresh
+## Public vs Studio properties
+
+Public/Studio GeoJSON properties are built by `MapFeature::toGeoJsonFeature()` (sparse — nulls omitted). Visitor relies on: `id`, `type`, `level`, `title` / `store_name` / `facility_name`, `store_id` / `subcategory_id` / `category_id`, `facility_id`, `color`, `x`/`y`, `logo_*`, `pair_code`, `host_feature_id`, `class`, `usecase`. See BACKEND-API §5.5.
 
 ---
 
-## Why not “any DXF from the internet”?
-DXF is local drawing units and needs georeferencing. GeoJSON with lng/lat is portable: any mall client can deliver the same format worldwide.
+## Why not raw DXF alone?
+
+DXF is local drawing units and needs georeferencing. GeoJSON with lng/lat is portable worldwide. DXF import UI is **out of scope** for the current React admin; keep CAD workflows offline and deliver WGS84 GeoJSON instead.

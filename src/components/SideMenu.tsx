@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { Category, Floor, IndoorFeature } from "../lib/types";
 import {
   featureTitle,
+  facilityFeatures,
   filterByQuery,
   shopsForSubcategory,
   uncategorizedShops,
@@ -89,6 +90,8 @@ export function SideMenu({
     () => uncategorizedShops(features, categories),
     [features, categories]
   );
+
+  const facilities = useMemo(() => facilityFeatures(features), [features]);
 
   const floorLabel = (f: IndoorFeature) => {
     const floor = findFloorByLevel(floors, Number(f.properties?.level ?? 0));
@@ -247,6 +250,42 @@ export function SideMenu({
                 </li>
               );
             })}
+            {facilities.length > 0 ? (
+              <li className={openCategoryId === "__facilities__" ? "open" : undefined}>
+                <button
+                  type="button"
+                  className="side-cat-row"
+                  aria-expanded={openCategoryId === "__facilities__"}
+                  onClick={() => {
+                    setOpenCategoryId(
+                      openCategoryId === "__facilities__" ? null : "__facilities__"
+                    );
+                    setOpenSubId(null);
+                  }}
+                >
+                  <CategoryIcon name="Facilities" />
+                  <span className="side-cat-label">Facilities</span>
+                  <span
+                    className={`side-chevron${
+                      openCategoryId === "__facilities__" ? " up" : ""
+                    }`}
+                    aria-hidden
+                  />
+                </button>
+                {openCategoryId === "__facilities__" ? (
+                  <ul className="side-shop-list">
+                    {facilities.map((f) => (
+                      <li key={String(f.properties?.id)}>
+                        <button type="button" onClick={() => onSelectShop(f)}>
+                          <strong>{featureTitle(f)}</strong>
+                          <span>{floorLabel(f)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </li>
+            ) : null}
           </ul>
         )}
       </div>

@@ -1333,8 +1333,8 @@ function segmentHitsObstacle(
 }
 
 /**
- * Drop U-turn / backtrack nodes (go right then immediately back left).
- * Never shortcut through a shop polygon.
+ * Drop only hard U-turns when A→C stays on/clear of obstacles
+ * (does not invent free-space diagonals through shops).
  */
 function removeBacktracks(
   steps: RouteStep[],
@@ -1386,8 +1386,9 @@ function removeBacktracks(
 }
 
 /**
- * String-pull: skip zig-zag mesh nodes when a straight line across open
- * corridor space does not cross shop / unit polygons (same floor only).
+ * Collapse densify samples along the same corridor polyline when they are
+ * nearly collinear. Does NOT invent free-space shortcuts through shops —
+ * routes stay on the authored path-network.
  */
 function pullRouteStraight(
   steps: RouteStep[],
@@ -1401,7 +1402,6 @@ function pullRouteStraight(
     const a = steps[i];
     for (let j = i + 2; j < steps.length; j++) {
       const b = steps[j];
-      // Never shortcut across a floor change or through a level-changer stop
       if (Math.abs(a.level - b.level) > 0.01) break;
       let blockedByChanger = false;
       for (let k = i + 1; k < j; k++) {
@@ -1411,7 +1411,18 @@ function pullRouteStraight(
         }
       }
       if (blockedByChanger) break;
+
+      // Require near-collinearity so we only thin the drawn polyline,
+      // not cut corners across units.
+      const mid = steps[Math.floor((i + j) / 2)];
+      const ab = dist([a.lng, a.lat], [b.lng, b.lat]);
+      const via =
+        dist([a.lng, a.lat], [mid.lng, mid.lat]) +
+        dist([mid.lng, mid.lat], [b.lng, b.lat]);
+      const collinear = ab > 1e-12 && via / ab < 1.02;
+
       if (
+        collinear &&
         !segmentHitsObstacle(
           [a.lng, a.lat],
           [b.lng, b.lat],
@@ -1421,7 +1432,6 @@ function pullRouteStraight(
       ) {
         best = j;
       } else {
-        // further skips likely also blocked once we hit an obstacle
         break;
       }
     }
